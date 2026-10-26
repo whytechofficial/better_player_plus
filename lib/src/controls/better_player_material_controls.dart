@@ -51,9 +51,11 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
   double _latestPlayerVolume = .5;
   double _deviceVolume = .5;
   double _brightness = .5;
-  double? _speedBeforeHold;
   bool _brightnessInitialized = false;
   bool _volumeInitialized = false;
+
+  /// The speed to go back to once a held edge is let go, while one is held.
+  double? _speedBeforeHold;
 
   BetterPlayerControlsConfiguration get _configuration => widget.controlsConfiguration;
 
@@ -83,7 +85,8 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
         (gestures.enableVolumeSwipe ||
             gestures.enableBrightnessSwipe ||
             gestures.enableSeekSwipe ||
-            gestures.enableDoubleTapSeek) &&
+            gestures.enableDoubleTapSeek ||
+            gestures.enableHoldSpeed) &&
         !_locked;
 
     Widget content = LayoutBuilder(
@@ -113,7 +116,9 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
               BetterPlayerMultipleGestureDetector.of(context)?.onDoubleTap?.call();
               cancelAndRestartTimer();
             },
-      onLongPress: () => BetterPlayerMultipleGestureDetector.of(context)?.onLongPress?.call(),
+      onLongPress: gestures.enableHoldSpeed
+          ? null
+          : () => BetterPlayerMultipleGestureDetector.of(context)?.onLongPress?.call(),
       child: content,
     );
 
@@ -126,6 +131,8 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
         forwardDoubleTapSeek: Duration(milliseconds: _configuration.forwardSkipTimeInMilliseconds),
         controlsVisible: !controlsNotVisible,
         isFullScreen: _betterPlayerController?.isFullScreen == true,
+        onHoldSpeedStart: _startHoldSpeed,
+        onHoldSpeedEnd: _endHoldSpeed,
         onVolumeChanged: (value) {
           setState(() => _deviceVolume = value);
           BetterPlayerVolumeManager.setVolume(value);
@@ -147,23 +154,34 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                 : target,
           );
         },
-        onHoldSpeedStart: (speed) {
-          _speedBeforeHold ??= _betterPlayerController
-                  ?.videoPlayerController?.value.speed ??
-              1.0;
-          unawaited(_betterPlayerController?.setSpeed(speed));
-        },
-        onHoldSpeedEnd: () {
-          final restore = _speedBeforeHold;
-          _speedBeforeHold = null;
-          if (restore != null) {
-            unawaited(_betterPlayerController?.setSpeed(restore));
-          }
-        },
         child: content,
       );
     }
     return content;
+  }
+
+  /// Plays at [speed] while an edge is held, as YouTube does. A paused or
+  /// live player is left alone.
+  bool _startHoldSpeed(double speed) {
+    final controller = _betterPlayerController;
+    final value = _controller?.value;
+    if (controller == null || value == null || !value.isPlaying || _live) return false;
+    _speedBeforeHold ??= value.speed;
+    // The controls would cover the speed pill and the picture.
+    if (!controlsNotVisible) changePlayerControlsNotVisible(true);
+    controller.setSpeed(speed.clamp(.25, 2));
+    return true;
+  }
+
+  Future<void> _endHoldSpeed() async {
+    final previous = _speedBeforeHold;
+    if (previous == null) return;
+    _speedBeforeHold = null;
+    try {
+      await _betterPlayerController?.setSpeed(previous);
+    } catch (_) {
+      // The player was torn down mid-hold; there is nothing left to restore.
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1011,6 +1029,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
 
   @override
   void dispose() {
+    _endHoldSpeed();
     _disposeController();
     BetterPlayerBrightnessManager.restoreOriginalBrightness();
     super.dispose();

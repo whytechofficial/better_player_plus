@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:better_player_plus/src/controls/better_player_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 /// Configuration for gesture-based controls
@@ -11,8 +12,6 @@ class BetterPlayerGestureConfiguration {
     this.enableBrightnessSwipe = true,
     this.enableSeekSwipe = true,
     this.enableDoubleTapSeek = false,
-    this.fastHoldSpeed,
-    this.slowHoldSpeed,
     this.volumeSwipeSensitivity = 0.5,
     this.brightnessSwipeSensitivity = 0.5,
     this.seekSwipeSensitivity = 1.0,
@@ -21,6 +20,8 @@ class BetterPlayerGestureConfiguration {
     this.swipeAreaWidthPercentage = 0.2, // Reduced from 0.35 to 0.2 (20% each side)
     this.doubleTapSeekAreaWidthPercentage = 0.35,
     this.doubleTapSeekAreaWidthPercentageNonFullscreen = 0.2,
+    this.fastHoldSpeed,
+    this.slowHoldSpeed,
   });
 
   /// Enable volume control via vertical swipe on right side
@@ -34,14 +35,6 @@ class BetterPlayerGestureConfiguration {
 
   /// Enable double-tap seeking on the left and right edges.
   final bool enableDoubleTapSeek;
-
-  /// Playback speed while the right side is held, or null to disable.
-  /// Set by the app from its hold-speed settings (null when TV controls
-  /// are in use, since a remote has no hold gesture).
-  final double? fastHoldSpeed;
-
-  /// Playback speed while the left side is held, or null to disable.
-  final double? slowHoldSpeed;
 
   /// Volume swipe sensitivity (0.1 - 2.0)
   final double volumeSwipeSensitivity;
@@ -69,10 +62,20 @@ class BetterPlayerGestureConfiguration {
   /// Inline players are much smaller than the fullscreen surface, so a smaller
   /// zone avoids accidentally triggering seeks across most of the player width.
   final double doubleTapSeekAreaWidthPercentageNonFullscreen;
+
+  /// Speed played while the right edge is held down, the edge a double tap
+  /// seeks forward on. Null turns the hold off there.
+  final double? fastHoldSpeed;
+
+  /// Speed played while the left edge is held down, the edge a double tap
+  /// seeks back on. Null turns the hold off there.
+  final double? slowHoldSpeed;
+
+  bool get enableHoldSpeed => fastHoldSpeed != null || slowHoldSpeed != null;
 }
 
 /// Types of gesture feedback
-enum GestureFeedbackType { volume, brightness, seekForward, seekBackward, speed }
+enum GestureFeedbackType { volume, brightness, seekForward, seekBackward, holdSpeed }
 
 /// Widget that handles gesture-based controls for video player
 class BetterPlayerGestureHandler extends StatefulWidget {
@@ -105,12 +108,11 @@ class BetterPlayerGestureHandler extends StatefulWidget {
   final bool controlsVisible;
   final bool isFullScreen;
 
-  /// Called with the hold speed when a side hold starts. The parent owns
-  /// restoring the previous speed: it must answer with [onHoldSpeedEnd].
-  final ValueChanged<double>? onHoldSpeedStart;
+  /// Plays at the given speed for as long as an edge is held. Returns whether
+  /// it did, so a paused or live player shows no feedback.
+  final bool Function(double speed)? onHoldSpeedStart;
 
-  /// Called when a side hold ends (release, cancel, or a drag taking over),
-  /// so the parent can restore the speed from before the hold.
+  /// Puts the speed back once the hold ends.
   final VoidCallback? onHoldSpeedEnd;
 
   @override
@@ -130,44 +132,17 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
   // Track if we've moved enough to be considered a drag (not a tap)
   bool _hasMovedEnough = false;
 
-  // Hold-to-speed state: a held side plays at the configured hold speed
-  // until release, then the parent restores the previous speed.
-  double? _holdSpeed;
+  bool _holding = false;
 
   @override
   void dispose() {
     _feedbackTimer?.cancel();
-    _endHold();
+    if (_holding) widget.onHoldSpeedEnd?.call();
     super.dispose();
-  }
-
-  void _startHold(bool forward) {
-    final config = widget.configuration;
-    if (_holdSpeed != null) return;
-    final speed = forward ? config.fastHoldSpeed : config.slowHoldSpeed;
-    if (speed == null || speed <= 0) return;
-    _holdSpeed = speed;
-    _isGestureActive = true;
-    _currentGesture = GestureFeedbackType.speed;
-    _gestureValue = speed;
-    setState(() {});
-    widget.onHoldSpeedStart?.call(speed);
-  }
-
-  void _endHold() {
-    if (_holdSpeed == null) return;
-    _holdSpeed = null;
-    _isGestureActive = false;
-    _currentGesture = null;
-    widget.onHoldSpeedEnd?.call();
-    if (mounted) setState(() {});
   }
 
   void _onVerticalDragStart(DragStartDetails details, bool isLeftSide) {
     final config = widget.configuration;
-
-    // A drag taking over cancels any hold first, so the speed restores.
-    _endHold();
 
     if (isLeftSide && !config.enableBrightnessSwipe) return;
     if (!isLeftSide && !config.enableVolumeSwipe) return;
@@ -240,8 +215,6 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
   }
 
   void _onHorizontalDragStart(DragStartDetails details) {
-    // A drag taking over cancels any hold first, so the speed restores.
-    _endHold();
     if (!widget.configuration.enableSeekSwipe) return;
 
     _dragStartPosition = details.localPosition;
@@ -314,12 +287,12 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
     });
   }
 
-  void _onDoubleTapSeek() {
-    if (!widget.configuration.enableDoubleTapSeek) return;
-
-    final position = _lastPointerPosition;
+  /// Whether [position] is on the right edge (true) or the left (false), the
+  /// zones a double tap seeks and a hold changes the speed on. Null outside
+  /// both, and over the top and bottom bars.
+  bool? _edgeAt(Offset position) {
     final size = _viewportSize;
-    if (position == null || size.isEmpty) return;
+    if (size.isEmpty) return null;
 
     final edgeFraction = (widget.isFullScreen
             ? widget.configuration.doubleTapSeekAreaWidthPercentage
@@ -327,14 +300,24 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
         .clamp(0.15, 0.5);
     final backward = position.dx <= size.width * edgeFraction;
     final forward = position.dx >= size.width * (1 - edgeFraction);
-    if (!backward && !forward) return;
+    if (!backward && !forward) return null;
 
     const topSafeZone = 80.0;
     const bottomSafeZone = 100.0;
     if (size.height > topSafeZone + bottomSafeZone &&
         (position.dy < topSafeZone || position.dy > size.height - bottomSafeZone)) {
-      return;
+      return null;
     }
+    return forward;
+  }
+
+  void _onDoubleTapSeek() {
+    if (!widget.configuration.enableDoubleTapSeek) return;
+
+    final position = _lastPointerPosition;
+    if (position == null) return;
+    final forward = _edgeAt(position);
+    if (forward == null) return;
 
     final seekDuration = forward ? widget.forwardDoubleTapSeek : widget.backwardDoubleTapSeek;
     if (seekDuration <= Duration.zero) return;
@@ -346,6 +329,32 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
     });
     widget.onSeek(forward ? seekDuration : -seekDuration);
     _hideFeedbackAfterDelay();
+  }
+
+  void _onHoldStart(LongPressStartDetails details) {
+    final fast = _edgeAt(details.localPosition);
+    if (fast == null) return;
+    final speed = fast ? widget.configuration.fastHoldSpeed : widget.configuration.slowHoldSpeed;
+    if (speed == null || widget.onHoldSpeedStart?.call(speed) != true) return;
+
+    _holding = true;
+    HapticFeedback.selectionClick();
+    _feedbackTimer?.cancel();
+    setState(() {
+      _isGestureActive = true;
+      _currentGesture = GestureFeedbackType.holdSpeed;
+      _gestureValue = speed;
+    });
+  }
+
+  void _onHoldEnd() {
+    if (!_holding) return;
+    _holding = false;
+    widget.onHoldSpeedEnd?.call();
+    setState(() {
+      _isGestureActive = false;
+      _currentGesture = null;
+    });
   }
 
   @override
@@ -398,38 +407,6 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
             ),
           ),
 
-        // Left side - Hold for slow speed (only active when controls are hidden)
-        if (widget.configuration.slowHoldSpeed != null && !widget.controlsVisible)
-          Positioned(
-            left: 0,
-            top: topSafeZone,
-            bottom: bottomSafeZone,
-            width: swipeAreaWidth,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onLongPressStart: (_) => _startHold(false),
-              onLongPressEnd: (_) => _endHold(),
-              onLongPressCancel: _endHold,
-              child: const SizedBox.expand(),
-            ),
-          ),
-
-        // Right side - Hold for fast speed (only active when controls are hidden)
-        if (widget.configuration.fastHoldSpeed != null && !widget.controlsVisible)
-          Positioned(
-            right: 0,
-            top: topSafeZone,
-            bottom: bottomSafeZone,
-            width: swipeAreaWidth,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onLongPressStart: (_) => _startHold(true),
-              onLongPressEnd: (_) => _endHold(),
-              onLongPressCancel: _endHold,
-              child: const SizedBox.expand(),
-            ),
-          ),
-
         // Bottom center - Seek control (only active when controls are hidden)
         // Small horizontal strip at the bottom for seek gestures
         if (widget.configuration.enableSeekSwipe && !widget.controlsVisible)
@@ -452,14 +429,19 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
       ],
     );
 
-    if (!widget.configuration.enableDoubleTapSeek) return content;
+    final config = widget.configuration;
+    if (!config.enableDoubleTapSeek && !config.enableHoldSpeed) return content;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewportSize = constraints.biggest;
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onDoubleTap: _onDoubleTapSeek,
+          // A double-tap recogniser holds back single taps, so only when seeking.
+          onDoubleTap: config.enableDoubleTapSeek ? _onDoubleTapSeek : null,
+          onLongPressStart: config.enableHoldSpeed ? _onHoldStart : null,
+          onLongPressEnd: config.enableHoldSpeed ? (_) => _onHoldEnd() : null,
+          onLongPressCancel: config.enableHoldSpeed ? _onHoldEnd : null,
           child: Listener(
             onPointerDown: (event) {
               _lastPointerPosition = event.localPosition;
@@ -473,6 +455,12 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
 
   Widget _buildFeedbackOverlay() {
     final gesture = _currentGesture;
+    if (gesture == GestureFeedbackType.holdSpeed) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Padding(padding: const EdgeInsets.only(top: 24), child: _buildFeedbackContent()),
+      );
+    }
     final alignment = gesture == GestureFeedbackType.seekForward
         ? const Alignment(.66, 0)
         : gesture == GestureFeedbackType.seekBackward
@@ -503,14 +491,10 @@ class _BetterPlayerGestureHandlerState extends State<BetterPlayerGestureHandler>
           icon: forward ? PhosphorIcons.fastForward() : PhosphorIcons.rewind(),
           label: '${forward ? '+' : '-'}${_gestureValue.abs().round()}s',
         );
-      case GestureFeedbackType.speed:
-        final speed = _gestureValue;
-        final label = speed % 1 == 0 ? '${speed.toInt()}x' : '${speed}x';
+      case GestureFeedbackType.holdSpeed:
         return BetterPlayerGesturePill(
-          icon: speed >= 1
-              ? PhosphorIcons.fastForward()
-              : PhosphorIcons.rewind(),
-          label: label,
+          icon: _gestureValue > 1 ? PhosphorIcons.personSimpleRun() : PhosphorIcons.personSimpleWalk(),
+          label: BetterPlayerSpeedSelector.format(_gestureValue),
         );
     }
   }
