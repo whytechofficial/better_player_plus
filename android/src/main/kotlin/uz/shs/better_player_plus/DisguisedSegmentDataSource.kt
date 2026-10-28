@@ -18,8 +18,11 @@ import java.io.ByteArrayOutputStream
  * buffered. When nothing can be recovered the original bytes are served, so
  * the failure is identical to reading [upstream] directly.
  */
+// Local FliXtended patch: was `internal`, which the app module cannot
+// reference. Upstream flixquest v4.3.0's download store imports this
+// factory, so it must be public; behavior is unchanged.
 @UnstableApi
-internal class DisguisedSegmentDataSource(
+class DisguisedSegmentDataSource(
     private val upstream: DataSource
 ) : DataSource {
 
