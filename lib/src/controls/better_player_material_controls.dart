@@ -50,6 +50,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
   double _latestPlayerVolume = .5;
   double _deviceVolume = .5;
   double _brightness = .5;
+  double? _speedBeforeHold;
   bool _brightnessInitialized = false;
   bool _volumeInitialized = false;
 
@@ -144,6 +145,19 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                 ? duration
                 : target,
           );
+        },
+        onHoldSpeedStart: (speed) {
+          _speedBeforeHold ??= _betterPlayerController
+                  ?.videoPlayerController?.value.speed ??
+              1.0;
+          unawaited(_betterPlayerController?.setSpeed(speed));
+        },
+        onHoldSpeedEnd: () {
+          final restore = _speedBeforeHold;
+          _speedBeforeHold = null;
+          if (restore != null) {
+            unawaited(_betterPlayerController?.setSpeed(restore));
+          }
         },
         child: content,
       );
