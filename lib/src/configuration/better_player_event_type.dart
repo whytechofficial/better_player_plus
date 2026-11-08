@@ -17,6 +17,7 @@ enum BetterPlayerEventType {
   setSpeed,
   changedSubtitles,
   changedTrack,
+  changedAudioTrack,
   changedPlayerVisibility,
   changedResolution,
   pipStart,

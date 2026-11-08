@@ -12,6 +12,7 @@ import 'package:better_player_plus/src/core/better_player_brightness_manager.dar
 import 'package:better_player_plus/src/core/better_player_controller.dart';
 import 'package:better_player_plus/src/core/better_player_utils.dart';
 import 'package:better_player_plus/src/core/better_player_volume_manager.dart';
+import 'package:better_player_plus/src/core/fullscreen_orientation.dart';
 import 'package:better_player_plus/src/video_player/video_player.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -573,6 +574,19 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
           label: audioAndSubtitlesLabel,
           onPressed: openAudioAndSubtitles,
         ),
+      // Audio gets its own button once the app supplies its own picker:
+      // the viewer reaches soundtracks directly instead of through the
+      // subtitles control. Hidden when there is no choice to make.
+      if (configuration.onAudioTap != null && hasAudioChoice)
+        _BarAction(
+          key: const Key('better_player_audio_button'),
+          icon: configuration.audioTracksIcon,
+          label: strings.audio,
+          onPressed: () {
+            cancelAndRestartTimer();
+            configuration.onAudioTap!();
+          },
+        ),
       if (configuration.enableQualities && configuration.showQualitiesButton)
         _BarAction(
           key: const Key('better_player_quality_button'),
@@ -698,12 +712,35 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
   void _lock() {
     _hideTimer?.cancel();
     _betterPlayerController?.setControlsEnabled(false);
+    if (_isLandscapeFullscreen()) {
+      // Locked: stay put, back to the pair.
+      unawaited(FullscreenOrientation.applyLandscape(locked: true));
+    }
     setState(() {});
   }
 
   void _unlock() {
     _betterPlayerController?.setControlsEnabled(true);
+    if (_isLandscapeFullscreen()) {
+      // Unlocked: follow the sensor again.
+      unawaited(FullscreenOrientation.applyLandscape(locked: false));
+    }
     cancelAndRestartTimer();
+  }
+
+  /// True for a landscape video in fullscreen on a phone, the only place
+  /// the lock state steers orientation. TV and portrait videos keep
+  /// today's behaviour.
+  bool _isLandscapeFullscreen() {
+    final controller = _betterPlayerController;
+    if (controller == null || !controller.isFullScreen) return false;
+    if (!controller
+        .betterPlayerConfiguration.autoDetectFullscreenDeviceOrientation) {
+      return false;
+    }
+    final aspectRatio =
+        controller.videoPlayerController?.value.aspectRatio ?? 1.0;
+    return aspectRatio >= 1.0;
   }
 
   /// Locked, a tap shows only this: the lock, and how to open it.

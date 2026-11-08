@@ -3,6 +3,7 @@ import 'package:better_player_plus/better_player_plus.dart';
 import 'package:better_player_plus/src/configuration/better_player_controller_event.dart';
 import 'package:better_player_plus/src/core/better_player_utils.dart';
 import 'package:better_player_plus/src/core/better_player_with_controls.dart';
+import 'package:better_player_plus/src/core/fullscreen_orientation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -189,13 +190,18 @@ class _BetterPlayerState extends State<BetterPlayer> with WidgetsBindingObserver
 
     if (_betterPlayerConfiguration.autoDetectFullscreenDeviceOrientation) {
       final aspectRatio = widget.controller.videoPlayerController?.value.aspectRatio ?? 1.0;
-      List<DeviceOrientation> deviceOrientations;
       if (aspectRatio < 1.0) {
-        deviceOrientations = [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown];
+        await SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ]);
       } else {
-        deviceOrientations = [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
+        // A landscape video follows the lock state: unlocked, the sensor
+        // (a 180° turn flips the player); locked, the pair (stays put).
+        await FullscreenOrientation.applyLandscape(
+          locked: !widget.controller.controlsEnabled,
+        );
       }
-      await SystemChrome.setPreferredOrientations(deviceOrientations);
     } else {
       await SystemChrome.setPreferredOrientations(
         widget.controller.betterPlayerConfiguration.deviceOrientationsOnFullScreen,

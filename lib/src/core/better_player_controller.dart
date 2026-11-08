@@ -1939,6 +1939,21 @@ class BetterPlayerController {
 
     _betterPlayerAsmsAudioTrack = audioTrack;
     videoPlayerController!.setAudioTrack(audioTrack.label, audioTrack.id);
+    // Posted after the assignment so a listener reading
+    // betterPlayerAsmsAudioTrack sees the newly picked track. Unlike
+    // setTrack, this previously posted nothing, so an audio pick made
+    // from the player's own controls (TV included) was invisible to the
+    // app and could never be remembered.
+    _postEvent(
+      BetterPlayerEvent(
+        BetterPlayerEventType.changedAudioTrack,
+        parameters: <String, dynamic>{
+          'id': audioTrack.id,
+          'label': audioTrack.label,
+          'language': audioTrack.language,
+        },
+      ),
+    );
   }
 
   ///Enable or disable audio mixing with other sound within device.

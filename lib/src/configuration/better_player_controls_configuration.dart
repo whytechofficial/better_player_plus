@@ -43,6 +43,7 @@ class BetterPlayerControlsConfiguration {
     this.enableSubtitles = true,
     this.showSubtitlesButton = false,
     this.onSubtitlesTap,
+    this.onAudioTap,
     this.enableQualities = true,
     this.showQualitiesButton = false,
     this.enableDownloadButton = false,
@@ -216,6 +217,12 @@ class BetterPlayerControlsConfiguration {
   ///Optional callback for the dedicated subtitles control. When omitted, the
   ///built-in subtitle selector is shown.
   final VoidCallback? onSubtitlesTap;
+
+  ///Optional callback for a dedicated audio control. When set, the control
+  ///bar shows an audio button (only when the stream offers more than one
+  ///audio track) that opens the app's own audio picker. When omitted,
+  ///audio stays inside the subtitles control as before.
+  final VoidCallback? onAudioTap;
 
   ///Flag used to show/hide qualities
   final bool enableQualities;

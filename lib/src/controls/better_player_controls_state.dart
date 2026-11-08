@@ -87,6 +87,20 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
           value: BetterPlayerSpeedSelector.format(betterPlayerController!.videoPlayerController?.value.speed ?? 1),
           onTap: showSpeedSelection,
         ),
+      // Audio gets its own More row in the compact layout, where the bar
+      // leaves it off: same gate as the fullscreen audio button, so this
+      // row can never be a dead row, and the fullscreen More sheet (whose
+      // bar already carries the audio button) stays unchanged.
+      if (includeBarActions && configuration.onAudioTap != null && hasAudioChoice)
+        _PlayerMenuItem(
+          icon: configuration.audioTracksIcon,
+          title: strings.audio,
+          value: _selectedAudioLabel(),
+          onTap: () {
+            cancelAndRestartTimer();
+            configuration.onAudioTap!();
+          },
+        ),
       if (configuration.enableSubtitles && (includeBarActions || !configuration.showSubtitlesButton))
         _PlayerMenuItem(
           icon: configuration.subtitlesIcon,
@@ -133,8 +147,12 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
   }
 
   /// What the audio-and-subtitles control is called: both only when there
-  /// is more than one soundtrack to choose between.
-  String get audioAndSubtitlesLabel => _hasAudioChoice ? strings.audioAndSubtitles : strings.subtitles;
+  /// is more than one soundtrack to choose between — except once the app
+  /// supplies its own audio button, when this control is subtitles only.
+  String get audioAndSubtitlesLabel =>
+      betterPlayerControlsConfiguration.onAudioTap != null
+          ? strings.subtitles
+          : (hasAudioChoice ? strings.audioAndSubtitles : strings.subtitles);
 
   /// A track's language as the app wants it shown; the raw label when the app
   /// did not ask for anything.
@@ -151,7 +169,7 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
     return language.isNotEmpty ? language : '${strings.audio} ${index + 1}';
   }
 
-  bool get _hasAudioChoice =>
+  bool get hasAudioChoice =>
       betterPlayerControlsConfiguration.enableAudioTracks &&
       (betterPlayerController?.betterPlayerAsmsAudioTracks?.length ?? 0) > 1;
 
@@ -309,7 +327,7 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
           },
         ),
     ];
-    final withAudio = _hasAudioChoice && audioTiles.isNotEmpty;
+    final withAudio = hasAudioChoice && audioTiles.isNotEmpty;
     showPanel(
       title: withAudio ? strings.audioAndSubtitles : strings.subtitles,
       child: LayoutBuilder(
@@ -474,6 +492,24 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
       ];
     }
     return [...streamItems, ...sourceItems];
+  }
+
+  /// The soundtrack the viewer is on, for the More sheet's Audio row:
+  /// the controller's selected track, falling back to the manifest's
+  /// default when nothing is selected yet. Null when there is no track.
+  String? _selectedAudioLabel() {
+    final tracks = betterPlayerController?.betterPlayerAsmsAudioTracks ?? const <BetterPlayerAsmsAudioTrack>[];
+    if (tracks.isEmpty) return null;
+    final selected = betterPlayerController?.betterPlayerAsmsAudioTrack;
+    BetterPlayerAsmsAudioTrack? defaultTrack;
+    for (final track in tracks) {
+      if (track.isDefault) {
+        defaultTrack = track;
+        break;
+      }
+    }
+    final track = selected ?? defaultTrack ?? tracks.first;
+    return _audioTrackLabel(track, tracks.indexOf(track));
   }
 
   String? _selectedSubtitleLabel() {

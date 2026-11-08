@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.AudioManager
@@ -62,6 +63,7 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     private val userLeaveHintListener = PluginRegistry.UserLeaveHintListener { onUserLeaveHint() }
     private var brightnessChannel: MethodChannel? = null
     private var volumeChannel: MethodChannel? = null
+    private var orientationChannel: MethodChannel? = null
     private var castManager: BetterPlayerCastManager? = null
     
     override fun onAttachedToEngine(binding: FlutterPluginBinding) {
@@ -140,6 +142,25 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
                 else -> result.notImplemented()
             }
         }
+
+        // Fullscreen orientation: sensor landscape follows the device
+        // even with the system auto-rotate setting off, which Flutter's
+        // landscape pair (userLandscape) does not.
+        orientationChannel = MethodChannel(binding.binaryMessenger, "better_player_plus/orientation")
+        orientationChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setSensorLandscape" -> {
+                    val activity = activity
+                    if (activity != null) {
+                        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
 
@@ -154,6 +175,8 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         castManager = null
         flutterState?.stopListening()
         flutterState = null
+        orientationChannel?.setMethodCallHandler(null)
+        orientationChannel = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
