@@ -87,18 +87,23 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
           value: BetterPlayerSpeedSelector.format(betterPlayerController!.videoPlayerController?.value.speed ?? 1),
           onTap: showSpeedSelection,
         ),
-      // Audio gets its own More row in the compact layout, where the bar
-      // leaves it off: same gate as the fullscreen audio button, so this
-      // row can never be a dead row, and the fullscreen More sheet (whose
-      // bar already carries the audio button) stays unchanged.
-      if (includeBarActions && configuration.onAudioTap != null && hasAudioChoice)
+      // Audio gets its own More row when the bar leaves it off (compact
+      // layout) or when there is no subtitles button to hang it on. With
+      // the app's own audio picker it opens that (and saves the choice);
+      // otherwise it opens the player's built-in audio panel.
+      if (hasAudioChoice &&
+          (includeBarActions || !configuration.showSubtitlesButton))
         _PlayerMenuItem(
           icon: configuration.audioTracksIcon,
           title: strings.audio,
           value: _selectedAudioLabel(),
           onTap: () {
             cancelAndRestartTimer();
-            configuration.onAudioTap!();
+            if (configuration.onAudioTap != null) {
+              configuration.onAudioTap!();
+            } else {
+              showAudioSelection();
+            }
           },
         ),
       if (configuration.enableSubtitles && (includeBarActions || !configuration.showSubtitlesButton))
