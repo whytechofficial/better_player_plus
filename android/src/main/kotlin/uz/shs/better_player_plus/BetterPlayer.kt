@@ -67,7 +67,6 @@ import androidx.media3.exoplayer.drm.UnsupportedDrmException
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.smoothstreaming.DefaultSsChunkSource
 import androidx.media3.exoplayer.smoothstreaming.SsMediaSource
 import androidx.media3.exoplayer.source.ClippingMediaSource
@@ -673,10 +672,11 @@ internal class BetterPlayer(
                 .getMethod("getDownload", String::class.java)
                 .invoke(store, downloadId) as? Download
                 ?: throw IllegalArgumentException("Offline download not found: $downloadId")
-            // Each download reads from its own cache namespace, so pass its request.
+            // The app keeps one shared read-only cache for all downloads, so
+            // the factory takes no arguments.
             val cacheFactory = store.javaClass
-                .getMethod("readOnlyCacheFactory", DownloadRequest::class.java)
-                .invoke(store, download.request) as? CacheDataSource.Factory
+                .getMethod("readOnlyCacheFactory")
+                .invoke(store) as? CacheDataSource.Factory
                 ?: throw IllegalStateException("Offline cache is unavailable.")
             return DownloadHelper.createMediaSource(download.request, cacheFactory)
         } catch (error: ReflectiveOperationException) {
