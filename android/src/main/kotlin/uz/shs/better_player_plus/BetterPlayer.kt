@@ -39,12 +39,14 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -53,6 +55,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.DefaultDashChunkSource
@@ -157,6 +160,12 @@ internal class BetterPlayer(
     private val segmentSkipHandler = Handler(Looper.getMainLooper())
     private var decoderRecoveries = 0
     private var lastDecoderRecoveryMs = 0L
+    // FliXtended audio guard (see maybeSwitchToDecodableAudioTrack): whether
+    // the guard already switched the audio track for the current source, and
+    // whether the user picked an audio track manually (the guard must never
+    // fight an explicit pick). Both reset in setDataSource.
+    private var audioGuardAppliedForSource = false
+    private var userPickedAudioTrack = false
     private val connectivityListener: (Boolean) -> Unit = ::sendConnectivity
     private var hasPreRollSequence = false
     private var preRollEndedSent = false
@@ -247,6 +256,8 @@ internal class BetterPlayer(
         resetSegmentSkips()
         lastMediaLoadCompletedAtMs = 0L
         decoderRecoveries = 0
+        audioGuardAppliedForSource = false
+        userPickedAudioTrack = false
         // Live and on-demand sources report connectivity differently.
         sendConnectivity(NetworkConnectivity.isOnline)
         val uri = dataSource?.toUri()
@@ -722,6 +733,10 @@ internal class BetterPlayer(
         }
         positionSnapshotHandler?.post(positionSnapshotRunnable!!)
         exoPlayer?.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                maybeSwitchToDecodableAudioTrack()
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val player = exoPlayer ?: return
                 if (!hasPreRollSequence || preRollEndedSent || player.currentMediaItemIndex != 1) {
@@ -1163,7 +1178,119 @@ internal class BetterPlayer(
         mediaSession = null
     }
 
+    // FliXtended audio guard.
+    //
+    // Some live TV panels mux two audio tracks in one group — AC-3 5.1 first
+    // (flagged default) plus MP2 stereo — and DefaultTrackSelector picks the
+    // AC-3 track (default flag, then channel count) even when this device
+    // has no AC-3 decoder. ExoPlayer then renders video only and the
+    // channel plays silent, even though a decodable MP2 track is right
+    // there. (Probed 2026-11-22: both tracks carry real audio; the
+    // selection, not the source, is the problem.)
+    //
+    // When the currently selected audio track is a Dolby format this device
+    // cannot decode (format support != FORMAT_HANDLED) and the same group
+    // has a non-Dolby track, switch to the best such track (prefer one the
+    // device reports as fully supported). Runs once per source, never after
+    // the user picks a track manually, and only inside this group — a
+    // device that CAN decode AC-3 (FORMAT_HANDLED) is untouched, so
+    // surround sound keeps working where it works. Any failure is a no-op;
+    // playback is never broken by this.
+    private fun maybeSwitchToDecodableAudioTrack() {
+        if (audioGuardAppliedForSource || userPickedAudioTrack) return
+        try {
+            val player = exoPlayer ?: return
+            val mappedTrackInfo = trackSelector.currentMappedTrackInfo ?: return
+            var audioRendererIndex = -1
+            for (rendererIndex in 0 until mappedTrackInfo.rendererCount) {
+                if (mappedTrackInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO) {
+                    audioRendererIndex = rendererIndex
+                    break
+                }
+            }
+            if (audioRendererIndex == -1) return
+            val selection =
+                player.currentTrackSelections.get(audioRendererIndex) ?: return
+            val selectedGroup = selection.trackGroup
+            val trackGroups = mappedTrackInfo.getTrackGroups(audioRendererIndex)
+            var selectedGroupIndex = -1
+            for (groupIndex in 0 until trackGroups.length) {
+                if (trackGroups.get(groupIndex) == selectedGroup) {
+                    selectedGroupIndex = groupIndex
+                    break
+                }
+            }
+            if (selectedGroupIndex == -1) return
+            val group = trackGroups.get(selectedGroupIndex)
+            var selectedTrackIndex = -1
+            for (trackIndex in 0 until group.length) {
+                if (selection.indexOf(trackIndex) != C.INDEX_UNSET) {
+                    selectedTrackIndex = trackIndex
+                    break
+                }
+            }
+            if (selectedTrackIndex == -1) return
+            val selectedFormat = group.getFormat(selectedTrackIndex)
+            val selectedMime = selectedFormat.sampleMimeType ?: return
+            if (!isDolbyAudioMime(selectedMime)) return
+            val selectedSupport = mappedTrackInfo.getTrackSupport(
+                audioRendererIndex, selectedGroupIndex, selectedTrackIndex
+            )
+            if (RendererCapabilities.getFormatSupport(selectedSupport) ==
+                C.FORMAT_HANDLED
+            ) {
+                // The device really can decode this Dolby track; leave it.
+                return
+            }
+            var fallbackTrackIndex = -1
+            var fallbackHandledTrackIndex = -1
+            for (trackIndex in 0 until group.length) {
+                if (trackIndex == selectedTrackIndex) continue
+                val format = group.getFormat(trackIndex)
+                val mime = format.sampleMimeType ?: continue
+                if (isDolbyAudioMime(mime)) continue
+                if (fallbackTrackIndex == -1) fallbackTrackIndex = trackIndex
+                val support = mappedTrackInfo.getTrackSupport(
+                    audioRendererIndex, selectedGroupIndex, trackIndex
+                )
+                if (RendererCapabilities.getFormatSupport(support) ==
+                    C.FORMAT_HANDLED
+                ) {
+                    fallbackHandledTrackIndex = trackIndex
+                    break
+                }
+            }
+            val targetIndex = if (fallbackHandledTrackIndex != -1) {
+                fallbackHandledTrackIndex
+            } else {
+                fallbackTrackIndex
+            }
+            if (targetIndex == -1) return
+            audioGuardAppliedForSource = true
+            setAudioTrack(audioRendererIndex, selectedGroupIndex, targetIndex)
+            Log.i(
+                TAG,
+                "FliXtended audio guard: switched audio from $selectedMime " +
+                    "(not decodable on this device) to " +
+                    "${group.getFormat(targetIndex).sampleMimeType}"
+            )
+        } catch (exception: Exception) {
+            Log.e(TAG, "audio guard failed$exception")
+        }
+    }
+
+    private fun isDolbyAudioMime(mimeType: String): Boolean {
+        return mimeType == MimeTypes.AUDIO_AC3 ||
+            mimeType == MimeTypes.AUDIO_E_AC3 ||
+            mimeType == MimeTypes.AUDIO_E_AC3_JOC ||
+            mimeType == MimeTypes.AUDIO_AC4 ||
+            mimeType == MimeTypes.AUDIO_TRUEHD
+    }
+
     fun setAudioTrack(name: String, index: Int) {
+        // An explicit pick (audio button / saved preference restore) wins
+        // over the automatic audio guard; never override it.
+        userPickedAudioTrack = true
         try {
             val mappedTrackInfo = trackSelector.currentMappedTrackInfo
             if (mappedTrackInfo != null) {
