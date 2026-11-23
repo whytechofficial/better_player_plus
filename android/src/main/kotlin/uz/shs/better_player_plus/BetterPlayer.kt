@@ -711,6 +711,10 @@ internal class BetterPlayer(
     private fun setupVideoPlayer(
         eventChannel: EventChannel, textureEntry: SurfaceTextureEntry, result: MethodChannel.Result
     ) {
+        // One-time log of the device's real audio decoders (beta86). Runs
+        // once per player creation — setupVideoPlayer is called once from
+        // init — never per retry or per source.
+        logAudioDecoders()
         eventChannel.setStreamHandler(
             object : EventChannel.StreamHandler {
                 override fun onListen(o: Any?, sink: EventSink) {
@@ -1197,9 +1201,12 @@ internal class BetterPlayer(
     // (flagged default) plus MP2 stereo — and DefaultTrackSelector picks the
     // AC-3 track (default flag, then channel count) even when this device
     // has no AC-3 decoder. ExoPlayer then renders video only and the
-    // channel plays silent, even though a decodable MP2 track is right
-    // there. (Probed 2026-11-22: both tracks carry real audio; the
-    // selection, not the source, is the problem.)
+    // channel plays silent, even though a second track is right there.
+    // (Probed 2026-11-22: both tracks carry real audio; the selection, not
+    // the source, is the problem. Corrected 2026-11-24: on this phone the
+    // MP2 track does NOT decode — support=1, renderer
+    // NO_SUITABLE_DECODER_ERROR — so a fallback must itself be decodable;
+    // an undecodable fallback is never selected.)
     //
     // When the currently selected audio track is a Dolby format this device
     // cannot decode (format support != FORMAT_HANDLED) and the same group
@@ -1224,11 +1231,22 @@ internal class BetterPlayer(
             val player = exoPlayer ?: return
             val mappedTrackInfo = trackSelector.currentMappedTrackInfo ?: return
             var audioRendererIndex = -1
+            var videoRendererIndex = -1
             for (rendererIndex in 0 until mappedTrackInfo.rendererCount) {
-                if (mappedTrackInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO) {
-                    audioRendererIndex = rendererIndex
-                    break
+                when (mappedTrackInfo.getRendererType(rendererIndex)) {
+                    C.TRACK_TYPE_AUDIO -> {
+                        if (audioRendererIndex == -1) audioRendererIndex = rendererIndex
+                    }
+                    C.TRACK_TYPE_VIDEO -> {
+                        if (videoRendererIndex == -1) videoRendererIndex = rendererIndex
+                    }
                 }
+            }
+            // Log both mappings on every onTracksChanged, before any guard
+            // decision: the beta85 log had no video format at all, so Sony
+            // Pal's TS video codec is still unknown.
+            if (videoRendererIndex != -1) {
+                logVideoTrackMapping(mappedTrackInfo, videoRendererIndex, player)
             }
             if (audioRendererIndex == -1) {
                 Log.i(TAG, "FliXtended audio guard: no audio renderer")
@@ -1288,14 +1306,17 @@ internal class BetterPlayer(
                 )
                 return
             }
-            var fallbackTrackIndex = -1
+            // Only a DECODABLE non-Dolby track may replace the selected
+            // Dolby one. The old fallback (first non-Dolby track regardless
+            // of support) could pick an undecodable track — on this phone
+            // the panel's MP2 track — and selecting it fatally errors the
+            // renderer, so no decodable fallback means no switch at all.
             var fallbackDecodableTrackIndex = -1
             for (trackIndex in 0 until group.length) {
                 if (trackIndex == selectedTrackIndex) continue
                 val format = group.getFormat(trackIndex)
                 val mime = format.sampleMimeType ?: continue
                 if (isDolbyAudioMime(mime)) continue
-                if (fallbackTrackIndex == -1) fallbackTrackIndex = trackIndex
                 val support = mappedTrackInfo.getTrackSupport(
                     audioRendererIndex, selectedGroupIndex, trackIndex
                 )
@@ -1304,16 +1325,12 @@ internal class BetterPlayer(
                     break
                 }
             }
-            val targetIndex = if (fallbackDecodableTrackIndex != -1) {
-                fallbackDecodableTrackIndex
-            } else {
-                fallbackTrackIndex
-            }
+            val targetIndex = fallbackDecodableTrackIndex
             if (targetIndex == -1) {
                 Log.i(
                     TAG,
                     "FliXtended audio guard: selected Dolby $selectedMime " +
-                        "is not decodable and no non-Dolby fallback exists"
+                        "is not decodable and no decodable non-Dolby fallback exists"
                 )
                 return
             }
@@ -1370,10 +1387,53 @@ internal class BetterPlayer(
         }
     }
 
+    /** Video counterpart of [logAudioTrackMapping]: groups, formats incl.
+     * mime/size, support and selection. The beta85 log proved the audio
+     * track mapping works but carried no video format, leaving Sony Pal's
+     * TS video codec unknown — if it is MPEG-2 the channel can never play
+     * in-app on any audio outcome. */
+    private fun logVideoTrackMapping(
+        mappedTrackInfo: MappedTrackInfo,
+        videoRendererIndex: Int,
+        player: ExoPlayer,
+    ) {
+        try {
+            val trackGroups = mappedTrackInfo.getTrackGroups(videoRendererIndex)
+            val selection = player.currentTrackSelections.get(videoRendererIndex)
+            val details = StringBuilder(
+                "FliXtended video tracks: renderer=$videoRendererIndex " +
+                    "groups=${trackGroups.length}",
+            )
+            for (groupIndex in 0 until trackGroups.length) {
+                val group = trackGroups.get(groupIndex)
+                for (trackIndex in 0 until group.length) {
+                    val format = group.getFormat(trackIndex)
+                    val support = mappedTrackInfo.getTrackSupport(
+                        videoRendererIndex, groupIndex, trackIndex,
+                    )
+                    val selected = selection != null &&
+                        selection.trackGroup == group &&
+                        selection.indexOf(trackIndex) != C.INDEX_UNSET
+                    details.append(
+                        "\n  g$groupIndex t$trackIndex " +
+                            "mime=${format.sampleMimeType} " +
+                            "codecs=${format.codecs} " +
+                            "w=${format.width} h=${format.height} " +
+                            "support=$support selected=$selected",
+                    )
+                }
+            }
+            Log.i(TAG, details.toString())
+        } catch (exception: Exception) {
+            Log.e(TAG, "logVideoTrackMapping failed$exception")
+        }
+    }
+
     /** The selector picked nothing: choose the best decodable audio track
-     * across ALL audio groups and force-select it. If the only tracks are
-     * undecodable Dolby, select nothing and say so: switching to a track
-     * the phone cannot decode gains nothing. */
+     * across ALL audio groups and force-select it. If no track is decodable,
+     * select nothing and say so: switching to a track the phone cannot
+     * decode gains nothing — and selecting an undecodable track (beta85:
+     * the MP2 track) fatally errors the renderer instead. */
     private fun forceSelectDecodableAudioTrack(
         mappedTrackInfo: MappedTrackInfo,
         audioRendererIndex: Int,
@@ -1417,13 +1477,16 @@ internal class BetterPlayer(
     }
 
     /** Rank for force-selection: decodable non-Dolby 3, decodable Dolby 2,
-     * any other non-Dolby 1, undecodable Dolby 0 (never selected). */
+     * anything undecodable 0 (never selected). There is no rank 1: the old
+     * rank 1 ("any other non-Dolby") could only ever be an undecodable
+     * non-Dolby track, and selecting one killed playback — on this phone
+     * the MP2 track (support=1) was force-selected and the renderer died
+     * with NO_SUITABLE_DECODER_ERROR (-49999). */
     private fun audioTrackRank(mimeType: String, trackSupport: Int): Int {
         val decodable = isDecodableAudioFormat(mimeType, trackSupport)
         return when {
             decodable && !isDolbyAudioMime(mimeType) -> 3
             decodable -> 2
-            !isDolbyAudioMime(mimeType) -> 1
             else -> 0
         }
     }
@@ -1443,15 +1506,49 @@ internal class BetterPlayer(
 
     /** True when the device has a (non-encoder) codec for [mimeType]. */
     private fun hasSoftwareDecoder(mimeType: String): Boolean {
+        return decoderNames(mimeType).isNotEmpty()
+    }
+
+    /** Names of the device's (non-encoder) codecs for [mimeType], or empty
+     * when none exists. Empty on any query failure, so callers treat an
+     * error as "no decoder" rather than crashing the guard. */
+    private fun decoderNames(mimeType: String): List<String> {
         return try {
             val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-            codecList.codecInfos.any { info ->
-                !info.isEncoder &&
-                    info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
-            }
+            codecList.codecInfos
+                .filter { info ->
+                    !info.isEncoder &&
+                        info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
+                }
+                .map { it.name }
         } catch (exception: Exception) {
             Log.e(TAG, "hasSoftwareDecoder failed$exception")
-            false
+            emptyList()
+        }
+    }
+
+    /** One-time startup log of the device's real audio decoders for the
+     * formats the live TV panels use. Beta85 proved by logcat that this
+     * phone has no MP2 decoder (support=1, NO_SUITABLE_DECODER_ERROR);
+     * this settles AC-3 the same way — if ac3/eac3 also list "none", the
+     * panel channels can never have sound in-app. Called once per player
+     * creation (from setupVideoPlayer), never per retry. */
+    private fun logAudioDecoders() {
+        try {
+            val ac3 = decoderNames(MimeTypes.AUDIO_AC3)
+            val eac3 = decoderNames(MimeTypes.AUDIO_E_AC3)
+            val mp2 = decoderNames("audio/mpeg-L2")
+            Log.i(
+                TAG,
+                "FliXtended audio decoders: ac3=" +
+                    (if (ac3.isEmpty()) "none" else ac3.joinToString(",")) +
+                    " eac3=" +
+                    (if (eac3.isEmpty()) "none" else eac3.joinToString(",")) +
+                    " mpeg-L2=" +
+                    (if (mp2.isEmpty()) "none" else mp2.joinToString(",")),
+            )
+        } catch (exception: Exception) {
+            Log.e(TAG, "logAudioDecoders failed$exception")
         }
     }
 

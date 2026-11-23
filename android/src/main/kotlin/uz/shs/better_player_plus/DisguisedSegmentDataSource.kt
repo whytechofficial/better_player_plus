@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 /**
  * HLS data source that serves the MPEG-TS hidden in image-disguised segments
@@ -23,12 +24,13 @@ import java.io.ByteArrayOutputStream
 // factory, so it must be public; behavior is unchanged.
 @UnstableApi
 class DisguisedSegmentDataSource(
-    private val upstream: DataSource
+    private var upstream: DataSource,
+    private val upstreamFactory: DataSource.Factory? = null
 ) : DataSource {
 
     class Factory(private val upstream: DataSource.Factory) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            DisguisedSegmentDataSource(upstream.createDataSource())
+            DisguisedSegmentDataSource(upstream.createDataSource(), upstream)
     }
 
     /** Bytes already read from [upstream], served before any further reads. */
@@ -38,13 +40,50 @@ class DisguisedSegmentDataSource(
     private var continueUpstream = true
     private var unwrapped = false
 
+    /** Transfer listeners attached to this wrapper, re-attached to a
+     * fresh upstream if [open] retries (see below). */
+    private val transferListeners = LinkedHashSet<TransferListener>()
+
     override fun addTransferListener(transferListener: TransferListener) {
+        transferListeners.add(transferListener)
         upstream.addTransferListener(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
         resetState()
-        val length = upstream.open(dataSpec)
+        val length = try {
+            upstream.open(dataSpec)
+        } catch (openError: IOException) {
+            // Beta86: HBO Family's segment opens fail in Cronet's skipFully
+            // — a resume request the server answered with 200 instead of
+            // 206, then the body died mid-skip. Retry once on a fresh
+            // upstream with the SAME DataSpec, never at position 0, so the
+            // bytes served are exactly the ones requested. Only before any
+            // byte was read: the sniffing below has not run yet, so the
+            // retry cannot disturb it. Without a factory (unit tests, direct
+            // construction) there is nothing to retry with. If the retry
+            // also fails, its error propagates, exactly as today's failure
+            // does.
+            val factory = upstreamFactory ?: throw openError
+            Log.i(
+                TAG,
+                "FliXtended disguised segment open failed " +
+                    "(${openError.javaClass.simpleName}) at " +
+                    "position=${dataSpec.position}, retrying once with a " +
+                    "fresh upstream"
+            )
+            try {
+                upstream.close()
+            } catch (_: IOException) {
+                // The failed source is being discarded; ignore close errors.
+            }
+            val fresh = factory.createDataSource()
+            upstream = fresh
+            for (listener in transferListeners) {
+                fresh.addTransferListener(listener)
+            }
+            fresh.open(dataSpec)
+        }
         // A byte range of a disguised segment cannot be mapped onto its payload.
         if (dataSpec.position != 0L || dataSpec.length != C.LENGTH_UNSET.toLong()) {
             return length
