@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -78,6 +79,7 @@ import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.io.File
 import java.lang.Exception
@@ -587,6 +589,17 @@ internal class BetterPlayer(
                 else -> -1
             }
         }
+        // FliXtended TS diagnostics (beta85): the next on-device log must
+        // prove which media source was built for a Live TV URL — the beta84
+        // log had no TS attempt at all. Host + path only, never the query:
+        // provider proxy URLs carry tokens there.
+        Log.i(
+            TAG,
+            "FliXtended media source: uri=" +
+                (uri?.host ?: "?") + (uri?.path ?: "") +
+                " formatHint=" + formatHint +
+                " contentType=" + type + " isLive=" + isLive
+        )
         val mediaItemBuilder = MediaItem.Builder()
         mediaItemBuilder.setUri(uri)
         if (!cacheKey.isNullOrEmpty()) {
@@ -1196,8 +1209,17 @@ internal class BetterPlayer(
     // device that CAN decode AC-3 (FORMAT_HANDLED) is untouched, so
     // surround sound keeps working where it works. Any failure is a no-op;
     // playback is never broken by this.
+    // The beta84 guard only switched an already-SELECTED Dolby track.
+    // The Nov 22 logcat proved the real failure: the selector picks NO
+    // audio track at all ("Unmapped track with id 129"), so the guard
+    // returned before looking at formats. Beta85 therefore handles
+    // non-selection: when the audio renderer has track groups but no
+    // selection, it force-selects the best decodable track across ALL
+    // groups. A device that CAN decode a Dolby track is untouched, so
+    // surround sound keeps working where it works. Any failure is a
+    // no-op; playback is never broken by this.
     private fun maybeSwitchToDecodableAudioTrack() {
-        if (audioGuardAppliedForSource || userPickedAudioTrack) return
+        if (userPickedAudioTrack) return
         try {
             val player = exoPlayer ?: return
             val mappedTrackInfo = trackSelector.currentMappedTrackInfo ?: return
@@ -1208,9 +1230,21 @@ internal class BetterPlayer(
                     break
                 }
             }
-            if (audioRendererIndex == -1) return
-            val selection =
-                player.currentTrackSelections.get(audioRendererIndex) ?: return
+            if (audioRendererIndex == -1) {
+                Log.i(TAG, "FliXtended audio guard: no audio renderer")
+                return
+            }
+            logAudioTrackMapping(mappedTrackInfo, audioRendererIndex, player)
+            val selection = player.currentTrackSelections.get(audioRendererIndex)
+            if (selection == null) {
+                // Nothing selected: force-select the best decodable track.
+                // Re-evaluated on every onTracksChanged (no once-per-source
+                // flag here) so a track parsed late — the panel serves
+                // empty segments run to run — still gets picked up.
+                forceSelectDecodableAudioTrack(mappedTrackInfo, audioRendererIndex)
+                return
+            }
+            if (audioGuardAppliedForSource) return
             val selectedGroup = selection.trackGroup
             val trackGroups = mappedTrackInfo.getTrackGroups(audioRendererIndex)
             var selectedGroupIndex = -1
@@ -1232,18 +1266,30 @@ internal class BetterPlayer(
             if (selectedTrackIndex == -1) return
             val selectedFormat = group.getFormat(selectedTrackIndex)
             val selectedMime = selectedFormat.sampleMimeType ?: return
-            if (!isDolbyAudioMime(selectedMime)) return
             val selectedSupport = mappedTrackInfo.getTrackSupport(
                 audioRendererIndex, selectedGroupIndex, selectedTrackIndex
             )
-            if (RendererCapabilities.getFormatSupport(selectedSupport) ==
-                C.FORMAT_HANDLED
-            ) {
+            if (!isDolbyAudioMime(selectedMime)) {
+                if (isDecodableAudioFormat(selectedMime, selectedSupport)) {
+                    Log.i(
+                        TAG,
+                        "FliXtended audio guard: selected $selectedMime is " +
+                            "decodable, nothing to do"
+                    )
+                }
+                return
+            }
+            if (isDecodableAudioFormat(selectedMime, selectedSupport)) {
                 // The device really can decode this Dolby track; leave it.
+                Log.i(
+                    TAG,
+                    "FliXtended audio guard: selected Dolby $selectedMime " +
+                        "is decodable, leaving it"
+                )
                 return
             }
             var fallbackTrackIndex = -1
-            var fallbackHandledTrackIndex = -1
+            var fallbackDecodableTrackIndex = -1
             for (trackIndex in 0 until group.length) {
                 if (trackIndex == selectedTrackIndex) continue
                 val format = group.getFormat(trackIndex)
@@ -1253,19 +1299,24 @@ internal class BetterPlayer(
                 val support = mappedTrackInfo.getTrackSupport(
                     audioRendererIndex, selectedGroupIndex, trackIndex
                 )
-                if (RendererCapabilities.getFormatSupport(support) ==
-                    C.FORMAT_HANDLED
-                ) {
-                    fallbackHandledTrackIndex = trackIndex
+                if (isDecodableAudioFormat(mime, support)) {
+                    fallbackDecodableTrackIndex = trackIndex
                     break
                 }
             }
-            val targetIndex = if (fallbackHandledTrackIndex != -1) {
-                fallbackHandledTrackIndex
+            val targetIndex = if (fallbackDecodableTrackIndex != -1) {
+                fallbackDecodableTrackIndex
             } else {
                 fallbackTrackIndex
             }
-            if (targetIndex == -1) return
+            if (targetIndex == -1) {
+                Log.i(
+                    TAG,
+                    "FliXtended audio guard: selected Dolby $selectedMime " +
+                        "is not decodable and no non-Dolby fallback exists"
+                )
+                return
+            }
             audioGuardAppliedForSource = true
             setAudioTrack(audioRendererIndex, selectedGroupIndex, targetIndex)
             Log.i(
@@ -1276,6 +1327,131 @@ internal class BetterPlayer(
             )
         } catch (exception: Exception) {
             Log.e(TAG, "audio guard failed$exception")
+        }
+    }
+
+    /** Logs every audio track group, format and support level, and what is
+     * selected — the next log must prove what the selector did, which the
+     * beta84 log could only prove by its absence. */
+    private fun logAudioTrackMapping(
+        mappedTrackInfo: MappedTrackInfo,
+        audioRendererIndex: Int,
+        player: ExoPlayer,
+    ) {
+        try {
+            val trackGroups = mappedTrackInfo.getTrackGroups(audioRendererIndex)
+            val selection = player.currentTrackSelections.get(audioRendererIndex)
+            val details = StringBuilder(
+                "FliXtended audio tracks: renderer=$audioRendererIndex " +
+                    "groups=${trackGroups.length}",
+            )
+            for (groupIndex in 0 until trackGroups.length) {
+                val group = trackGroups.get(groupIndex)
+                for (trackIndex in 0 until group.length) {
+                    val format = group.getFormat(trackIndex)
+                    val support = mappedTrackInfo.getTrackSupport(
+                        audioRendererIndex, groupIndex, trackIndex,
+                    )
+                    val selected = selection != null &&
+                        selection.trackGroup == group &&
+                        selection.indexOf(trackIndex) != C.INDEX_UNSET
+                    details.append(
+                        "\n  g$groupIndex t$trackIndex " +
+                            "mime=${format.sampleMimeType} " +
+                            "ch=${format.channelCount} " +
+                            "label=${format.label} " +
+                            "support=$support selected=$selected",
+                    )
+                }
+            }
+            Log.i(TAG, details.toString())
+        } catch (exception: Exception) {
+            Log.e(TAG, "logAudioTrackMapping failed$exception")
+        }
+    }
+
+    /** The selector picked nothing: choose the best decodable audio track
+     * across ALL audio groups and force-select it. If the only tracks are
+     * undecodable Dolby, select nothing and say so: switching to a track
+     * the phone cannot decode gains nothing. */
+    private fun forceSelectDecodableAudioTrack(
+        mappedTrackInfo: MappedTrackInfo,
+        audioRendererIndex: Int,
+    ) {
+        val trackGroups = mappedTrackInfo.getTrackGroups(audioRendererIndex)
+        var bestGroupIndex = -1
+        var bestTrackIndex = -1
+        var bestRank = -1
+        for (groupIndex in 0 until trackGroups.length) {
+            val group = trackGroups.get(groupIndex)
+            for (trackIndex in 0 until group.length) {
+                val format = group.getFormat(trackIndex)
+                val mime = format.sampleMimeType ?: continue
+                val support = mappedTrackInfo.getTrackSupport(
+                    audioRendererIndex, groupIndex, trackIndex,
+                )
+                val rank = audioTrackRank(mime, support)
+                if (rank > bestRank) {
+                    bestRank = rank
+                    bestGroupIndex = groupIndex
+                    bestTrackIndex = trackIndex
+                }
+            }
+        }
+        if (bestGroupIndex == -1 || bestRank <= 0) {
+            Log.i(
+                TAG,
+                "FliXtended audio guard: no audio track selected and no " +
+                    "decodable fallback found (bestRank=$bestRank)",
+            )
+            return
+        }
+        val bestFormat = trackGroups.get(bestGroupIndex).getFormat(bestTrackIndex)
+        setAudioTrack(audioRendererIndex, bestGroupIndex, bestTrackIndex)
+        Log.i(
+            TAG,
+            "FliXtended audio guard: force-selected audio " +
+                "${bestFormat.sampleMimeType} (g$bestGroupIndex " +
+                "t$bestTrackIndex) — selector had picked nothing",
+        )
+    }
+
+    /** Rank for force-selection: decodable non-Dolby 3, decodable Dolby 2,
+     * any other non-Dolby 1, undecodable Dolby 0 (never selected). */
+    private fun audioTrackRank(mimeType: String, trackSupport: Int): Int {
+        val decodable = isDecodableAudioFormat(mimeType, trackSupport)
+        return when {
+            decodable && !isDolbyAudioMime(mimeType) -> 3
+            decodable -> 2
+            !isDolbyAudioMime(mimeType) -> 1
+            else -> 0
+        }
+    }
+
+    /** Whether [mimeType] at [trackSupport] really decodes on this device.
+     * FORMAT_HANDLED alone is not proof for Dolby: the device can report
+     * it for passthrough/offload even with no AC-3 software decoder and
+     * nothing audible from the speakers. A real decoder (MediaCodecList)
+     * is required for Dolby; other formats trust FORMAT_HANDLED. */
+    private fun isDecodableAudioFormat(mimeType: String, trackSupport: Int): Boolean {
+        if (RendererCapabilities.getFormatSupport(trackSupport) != C.FORMAT_HANDLED) {
+            return false
+        }
+        if (!isDolbyAudioMime(mimeType)) return true
+        return hasSoftwareDecoder(mimeType)
+    }
+
+    /** True when the device has a (non-encoder) codec for [mimeType]. */
+    private fun hasSoftwareDecoder(mimeType: String): Boolean {
+        return try {
+            val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            codecList.codecInfos.any { info ->
+                !info.isEncoder &&
+                    info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
+            }
+        } catch (exception: Exception) {
+            Log.e(TAG, "hasSoftwareDecoder failed$exception")
+            false
         }
     }
 
