@@ -271,6 +271,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
             icon: PhosphorIcons.arrowLeft(),
             label: strings.back,
             size: size,
+            glass: true,
             onPressed: _exitPlayer,
           ),
           const SizedBox(width: 12),
@@ -356,6 +357,11 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
       size: size,
       iconSize: size * .5,
       selected: selected,
+      // Beta89 item 21: every control gets the glass circle, not just
+      // the centre transport buttons — subtitles, More, mute and PiP
+      // included. The one control this cannot reach is the cast
+      // button, a native AndroidView, not a Flutter button.
+      glass: true,
       onPressed: onPressed,
     ),
   );
@@ -562,7 +568,10 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
       label: fullscreen ? strings.exitFullscreen : strings.fullscreen,
       size: compact ? 36 : 40,
       iconSize: compact ? 20 : 22,
-      backgroundColor: Colors.transparent,
+      // Beta89 item 21: the fullscreen button gets the glass circle
+      // like the transport buttons; the old transparent fill stays
+      // off so the glass fill shows.
+      glass: true,
       onPressed: _onExpandCollapse,
     );
   }
@@ -675,7 +684,9 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                 showLabel: labelled,
                 labelStyle: labelStyle,
                 size: 44,
-                backgroundColor: Colors.transparent,
+                // Beta89 item 21: the labelled actions under the timeline
+                // get glass pills too, like the transport buttons.
+                glass: true,
                 onPressed: () {
                   cancelAndRestartTimer();
                   action.onPressed();
@@ -801,6 +812,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                   label: strings.unlock,
                   size: compact ? 48 : 56,
                   iconSize: compact ? 22 : 26,
+                  glass: true,
                   onPressed: _unlock,
                 ),
                 const SizedBox(height: 10),
@@ -873,6 +885,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                 showLabel: true,
                 labelStyle: _emphasis(15),
                 selected: true,
+                glass: true,
                 onPressed: _betterPlayerController!.retryDataSource,
               ),
             ],
@@ -898,6 +911,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
               showLabel: true,
               labelStyle: _emphasis(15),
               selected: true,
+              glass: true,
               onPressed: _betterPlayerController!.playNextVideo,
             ),
           ),
