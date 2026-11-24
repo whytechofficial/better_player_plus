@@ -14,8 +14,11 @@ abstract final class BetterPlayerColors {
   /// A control at rest: black at 45%.
   static const Color idle = Color(0x73000000);
 
-  /// The gold accent, the same value as the app's LiquidGlass.gold: the
-  /// hairline on glass controls and the timeline's accent.
+  /// The FliXtended brand gold, the same value as the app's
+  /// LiquidGlass.gold. Kept as the brand constant only: the hairlines
+  /// on glass controls and modal sheets follow the theme's primary
+  /// (beta91 item 4a), which IS this gold in the brand theme and the
+  /// dynamic colour when Material 3 monochrome is on.
   static const Color gold = Color(0xFFC5A577);
 
   /// A glass control at rest: the app's LiquidGlass fill, dark translucent
@@ -405,7 +408,7 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// turns white, with a black icon, while it is pressed. With [showLabel] it
 /// is a pill naming itself beside the icon, as the labelled actions under
 /// the timeline are. With [glass] it is a liquid-glass circle instead —
-/// the blurred translucent fill, gold hairline and top sheen the app's
+/// the blurred translucent fill, theme-primary hairline and top sheen the app's
 /// LiquidGlass uses — for the centre transport controls.
 class BetterPlayerControlButton extends StatefulWidget {
   const BetterPlayerControlButton({
@@ -472,7 +475,23 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
       decoration: BoxDecoration(
         color: background,
         borderRadius: radius,
-        border: glass ? Border.all(color: BetterPlayerColors.gold.withValues(alpha: 0.28)) : null,
+        border: glass
+            ? Border.all(
+                // Beta91 item 4a: the hairline follows the theme's
+                // primary — gold in the brand theme, the dynamic colour
+                // when Material 3 monochrome is on — instead of the
+                // hardcoded brand gold, which survived on every glass
+                // control (transport, Speed/Lock/Switch Provider/
+                // Subtitles/Quality pills) while the timeline had
+                // already gone dynamic. The panel theme keeps the app's
+                // primary as its accent (betterPlayerPanelTheme), so
+                // this is the dynamic colour over the video too.
+                color: Theme.of(context)
+                    .colorScheme
+                    .primary
+                    .withValues(alpha: 0.28),
+              )
+            : null,
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -634,7 +653,7 @@ class BetterPlayerLiveBadge extends StatelessWidget {
 /// A glass panel rising from the bottom, for everything the player opens:
 /// a title, a close button and whatever list it holds. The liquid-glass
 /// look the app's sheets use — dark translucent fill blurring the picture
-/// behind it, gold hairline, glossy top edge — restated here, since the
+/// behind it, theme-primary hairline, glossy top edge — restated here, since the
 /// package cannot import the app's LiquidGlass; the values are kept
 /// identical. A dark panel whatever the app's theme, as the panels it
 /// opens always sit over the video.
@@ -655,7 +674,13 @@ class BetterPlayerModalSheet extends StatelessWidget {
       decoration: BoxDecoration(
         color: reduceMotion ? const Color(0xFF17181A) : const Color(0xFF1B1C1E).withValues(alpha: 0.62),
         borderRadius: radius,
-        border: Border.all(color: BetterPlayerColors.gold.withValues(alpha: 0.28)),
+        // Beta91 item 4a: same as the glass control buttons — the
+        // hairline follows the theme's primary (dynamic under
+        // monochrome), not the hardcoded brand gold.
+        border: Border.all(
+          color:
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.28),
+        ),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
