@@ -404,13 +404,22 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
 }
 
-/// A control over the picture: a black-glass circle with a white icon that
-/// turns white, with a black icon, while it is pressed. With [showLabel] it
-/// is a pill naming itself beside the icon, as the labelled actions under
-/// the timeline are. With [glass] it is a liquid-glass circle instead —
-/// the blurred translucent fill, theme-primary hairline and top sheen the app's
-/// LiquidGlass uses — for the centre transport controls.
-class BetterPlayerControlButton extends StatefulWidget {
+/// A control over the picture: a black-glass circle with a white icon, or
+/// with [glass] a liquid-glass circle — the blurred translucent fill,
+/// theme-primary hairline and top sheen the app's LiquidGlass uses — for
+/// the centre transport controls. With [showLabel] it is a pill naming
+/// itself beside the icon, as the labelled actions under the timeline are.
+///
+/// The fill never follows the press: the old version drove the background
+/// off a `_pressed` bool fed by `InkResponse.onHighlightChanged`, which
+/// turned the control solid white while pressed — and the white STUCK.
+/// Inside the player a tap shares the gesture arena with the video-area
+/// double-tap-seek and hold-speed recognisers, so a held tap's highlight
+/// can outlive the gesture (the arena never resolves the tap, so
+/// `onHighlightChanged(false)` never fires and the function never runs
+/// either). The pressed feedback is the InkResponse's own ink, transparent
+/// here, so a tap leaves the glass exactly as it was.
+class BetterPlayerControlButton extends StatelessWidget {
   const BetterPlayerControlButton({
     required this.icon,
     required this.label,
@@ -450,32 +459,28 @@ class BetterPlayerControlButton extends StatefulWidget {
   final Widget Function(Color color)? glyphBuilder;
 
   @override
-  State<BetterPlayerControlButton> createState() => _BetterPlayerControlButtonState();
-}
-
-class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null;
-    final active = enabled && (_pressed || widget.selected);
-    final glass = widget.glass && !active;
+    final enabled = onPressed != null;
+    // Beta94 item 2: only a prop-driven state may turn the control white —
+    // the lock, the retry and next-video buttons pass selected — never the
+    // press, which sticks (see the class doc).
+    final active = enabled && selected;
+    final glassFill = glass && !active;
     final background = active
         ? BetterPlayerColors.pressed
-        : widget.backgroundColor ?? (widget.glass ? BetterPlayerColors.glassFill : BetterPlayerColors.idle);
-    final foreground = active ? Colors.black : widget.iconColor;
-    final glyph = widget.glyphBuilder?.call(foreground) ?? Icon(widget.icon, size: widget.iconSize, color: foreground);
-    final radius = BorderRadius.circular(widget.size / 2);
+        : backgroundColor ?? (glass ? BetterPlayerColors.glassFill : BetterPlayerColors.idle);
+    final foreground = active ? Colors.black : iconColor;
+    final glyph = glyphBuilder?.call(foreground) ?? Icon(icon, size: iconSize, color: foreground);
+    final radius = BorderRadius.circular(size / 2);
     Widget button = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
-      height: widget.size,
-      constraints: BoxConstraints(minWidth: widget.size),
+      height: size,
+      constraints: BoxConstraints(minWidth: size),
       decoration: BoxDecoration(
         color: background,
         borderRadius: radius,
-        border: glass
+        border: glassFill
             ? Border.all(
                 // Beta91 item 4a: the hairline follows the theme's
                 // primary — gold in the brand theme, the dynamic colour
@@ -496,10 +501,7 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
       child: Material(
         type: MaterialType.transparency,
         child: InkResponse(
-          onTap: widget.onPressed,
-          onHighlightChanged: (value) {
-            if (mounted && value != _pressed) setState(() => _pressed = value);
-          },
+          onTap: onPressed,
           containedInkWell: true,
           highlightShape: BoxShape.rectangle,
           borderRadius: radius,
@@ -507,8 +509,8 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: widget.showLabel ? 14 : 0),
-            child: widget.showLabel
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? 14 : 0),
+            child: showLabel
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -516,10 +518,10 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          widget.label,
+                          label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: (widget.labelStyle ?? const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))
+                          style: (labelStyle ?? const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))
                               .copyWith(color: foreground),
                         ),
                       ),
@@ -530,7 +532,7 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
         ),
       ),
     );
-    if (glass) {
+    if (glassFill) {
       // The liquid-glass sheen along the top edge, over the fill, and the
       // blur of the picture behind the circle. Phones that ask for less
       // motion get the solid panel instead of the blur, the same rule the
@@ -560,8 +562,8 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
       );
     }
     if (!enabled) button = Opacity(opacity: .4, child: button);
-    if (!widget.showLabel) button = Tooltip(message: widget.label, child: button);
-    return Semantics(button: true, label: widget.label, enabled: enabled, selected: widget.selected, child: button);
+    if (!showLabel) button = Tooltip(message: label, child: button);
+    return Semantics(button: true, label: label, enabled: enabled, selected: selected, child: button);
   }
 }
 
