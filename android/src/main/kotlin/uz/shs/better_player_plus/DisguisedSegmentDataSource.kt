@@ -6,7 +6,9 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cronet.CronetDataSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -73,12 +75,31 @@ class DisguisedSegmentDataSource(
             // also fails, its error propagates, exactly as today's
             // failure does.
             val factory = upstreamFactory ?: throw openError
+            // Beta87: the position=0 open failure (HBO Family session 1
+            // and the session-2 re-prepare) is a separate failure mode
+            // from the resume-range skipFully failure — the server dies
+            // on open, not on resume — so log what the server actually
+            // did: the wrapped cause, the HTTP status when the failure
+            // carries one, Cronet's connection status, and the URI, so
+            // the next log proves whether the host answered at all.
+            val openDetail = buildString {
+                append("(${openError.javaClass.simpleName}) at ")
+                append("position=${dataSpec.position} uri=${dataSpec.uri}")
+                val cause = openError.cause
+                if (cause != null) {
+                    append(", cause=${cause.javaClass.simpleName}: ${cause.message}")
+                }
+                if (openError is HttpDataSource.InvalidResponseCodeException) {
+                    append(", http=${openError.responseCode}")
+                }
+                if (openError is CronetDataSource.OpenException) {
+                    append(", cronetStatus=${openError.cronetConnectionStatus}")
+                }
+            }
             Log.i(
                 TAG,
                 "FliXtended disguised segment open failed " +
-                    "(${openError.javaClass.simpleName}) at " +
-                    "position=${dataSpec.position}, retrying once with a " +
-                    "fresh upstream"
+                    "$openDetail, retrying once with a fresh upstream"
             )
             try {
                 upstream.close()

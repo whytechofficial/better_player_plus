@@ -348,7 +348,9 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black54,
       builder: (sheetContext) => Theme(
-        data: betterPlayerPanelTheme(Theme.of(context)),
+        // The sheet is dark glass over the video, whatever the app's
+        // theme, so its text and icons take the dark panel colours.
+        data: betterPlayerPanelTheme(Theme.of(context), dark: true),
         child: ListenableBuilder(
           // The decoded size changes as the stream adapts to the network.
           listenable: controller.videoPlayerController ?? ValueNotifier<int>(0),
@@ -560,7 +562,9 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black54,
       builder: (sheetContext) => Theme(
-        data: betterPlayerPanelTheme(Theme.of(context)),
+        // The sheet is dark glass over the video, whatever the app's
+        // theme, so its text and icons take the dark panel colours.
+        data: betterPlayerPanelTheme(Theme.of(context), dark: true),
         child: BetterPlayerModalSheet(title: title, subtitle: subtitle, closeLabel: strings.close, child: child),
       ),
     );

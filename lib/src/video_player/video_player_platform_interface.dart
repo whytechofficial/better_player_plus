@@ -514,6 +514,10 @@ enum VideoEventType {
   /// The device lost or regained its internet connection.
   connectivityChanged,
 
+  /// The mapped video tracks contain no playable track, so no picture can
+  /// ever render for this source.
+  noPlayableVideoTrack,
+
   /// An unknown event has been received.
   unknown,
 }

@@ -1710,6 +1710,8 @@ class BetterPlayerController {
         _postEvent(BetterPlayerEvent(BetterPlayerEventType.bufferingEnd, parameters: sourceParameters));
       case VideoEventType.networkUsage:
         _addNetworkUsage(event.bytesTransferred);
+      case VideoEventType.noPlayableVideoTrack:
+        _postEvent(BetterPlayerEvent(BetterPlayerEventType.noPlayableVideoTrack, parameters: sourceParameters));
       default:
 
         ///TODO: Handle when needed

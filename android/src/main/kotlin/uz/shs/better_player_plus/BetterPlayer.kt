@@ -1247,6 +1247,9 @@ internal class BetterPlayer(
             // Pal's TS video codec is still unknown.
             if (videoRendererIndex != -1) {
                 logVideoTrackMapping(mappedTrackInfo, videoRendererIndex, player)
+                maybeSendNoPlayableVideoTrack(
+                    mappedTrackInfo, videoRendererIndex, player
+                )
             }
             if (audioRendererIndex == -1) {
                 Log.i(TAG, "FliXtended audio guard: no audio renderer")
@@ -1344,6 +1347,42 @@ internal class BetterPlayer(
             )
         } catch (exception: Exception) {
             Log.e(TAG, "audio guard failed$exception")
+        }
+    }
+
+    /** Beta87: Sony Pal stalls forever with tracks discovered but nothing
+     * playable — MPEG-2 video + MP2 audio, both undecodable, so no
+     * renderer ever starts and the Dart side has no error to act on.
+     * Tell Dart the moment the mapping proves no video track can render,
+     * so live TV can end the stall with "channel unavailable" instead of
+     * spinning through the no-frame verdict windows. Only fires once
+     * video groups exist (a mapping with no groups yet is still loading,
+     * not unplayable); any selected video track means the player will
+     * try to render. Audio-only stalls are not signalled: picture can
+     * still play without sound (the panel channels' H.264 video with
+     * undecodable AC-3/MP2 audio). Dart ignores repeats: once the
+     * terminal state is shown the event is a no-op. */
+    private fun maybeSendNoPlayableVideoTrack(
+        mappedTrackInfo: MappedTrackInfo,
+        videoRendererIndex: Int,
+        player: ExoPlayer,
+    ) {
+        try {
+            val trackGroups = mappedTrackInfo.getTrackGroups(videoRendererIndex)
+            if (trackGroups.length == 0) return
+            val selection = player.currentTrackSelections.get(videoRendererIndex)
+            if (selection != null && selection.length() > 0) return
+            val event: MutableMap<String, Any?> = HashMap()
+            event["event"] = "noPlayableVideoTrack"
+            event["key"] = key
+            eventSink.success(event)
+            Log.i(
+                TAG,
+                "FliXtended no playable video track: " +
+                    "${trackGroups.length} group(s), nothing selected",
+            )
+        } catch (exception: Exception) {
+            Log.e(TAG, "noPlayableVideoTrack check failed$exception")
         }
     }
 

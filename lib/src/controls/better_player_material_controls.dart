@@ -409,6 +409,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
               icon: _configuration.skipBackIcon,
               label: strings.seekBackBy(backSeconds),
               size: skipSize,
+              glass: true,
               onPressed: canSeek ? skipBack : null,
               glyphBuilder: (color) =>
                   BetterPlayerSkipGlyph(forward: false, seconds: backSeconds, color: color, size: skipSize * .54),
@@ -433,6 +434,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                       : strings.play,
                   size: playSize,
                   iconSize: playSize * .46,
+                  glass: true,
                   onPressed: _onPlayPause,
                 ),
                 if (loading) IgnorePointer(child: _loadingIndicator(playSize + 8)),
@@ -445,6 +447,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
               icon: _configuration.skipForwardIcon,
               label: strings.seekForwardBy(forwardSeconds),
               size: skipSize,
+              glass: true,
               onPressed: canSeek ? skipForward : null,
               glyphBuilder: (color) =>
                   BetterPlayerSkipGlyph(forward: true, seconds: forwardSeconds, color: color, size: skipSize * .54),

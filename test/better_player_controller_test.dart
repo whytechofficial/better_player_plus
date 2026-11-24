@@ -57,6 +57,27 @@ void main() {
       }
     });
 
+    test('no playable video track reaches listeners as a player event', () async {
+      final controller = BetterPlayerMockController(const BetterPlayerConfiguration());
+      final events = <BetterPlayerEventType?>[];
+      controller.addEventsListener((event) => events.add(event.betterPlayerEventType));
+      try {
+        await controller.setupDataSource(BetterPlayerDataSource.network(BetterPlayerTestUtils.forBiggerBlazesUrl));
+
+        controller.videoPlayerController!.handleEventForTesting(
+          VideoEvent(eventType: VideoEventType.noPlayableVideoTrack, key: null),
+        );
+        // The video event stream delivers asynchronously; the pip test
+        // above does not need this because fullscreen is set through the
+        // synchronous value listener.
+        await Future<void>.delayed(Duration.zero);
+
+        expect(events, contains(BetterPlayerEventType.noPlayableVideoTrack));
+      } finally {
+        controller.dispose();
+      }
+    });
+
     test('auto picture in picture reaches the platform once the player exists', () async {
       final calls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(

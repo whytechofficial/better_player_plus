@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -13,6 +14,14 @@ abstract final class BetterPlayerColors {
   /// A control at rest: black at 45%.
   static const Color idle = Color(0x73000000);
 
+  /// The gold accent, the same value as the app's LiquidGlass.gold: the
+  /// hairline on glass controls and the timeline's accent.
+  static const Color gold = Color(0xFFC5A577);
+
+  /// A glass control at rest: the app's LiquidGlass fill, dark translucent
+  /// so the picture shows through faintly, blurred.
+  static const Color glassFill = Color(0x9E1B1C1E);
+
   /// A control under the finger: near-white, with a black icon.
   static const Color pressed = Color(0xF2FFFFFF);
 
@@ -24,6 +33,46 @@ abstract final class BetterPlayerColors {
   static const Color secondary = Color(0xFFD4D4D4);
   static const Color muted = Color(0xFFA3A3A3);
   static const Color hairline = Color(0x1FFFFFFF);
+}
+
+/// The liquid-glass sheen: a soft white wash along the top edge fading
+/// out a few pixels down, as on the app's LiquidGlass. Painted, not a
+/// gradient [DecoratedBox], so the overlay's scrim stays the only
+/// gradient box in the controls tree.
+class _GlassSheen extends StatelessWidget {
+  const _GlassSheen({required this.borderRadius});
+
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: const CustomPaint(painter: _GlassSheenPainter()),
+      ),
+    );
+  }
+}
+
+class _GlassSheenPainter extends CustomPainter {
+  const _GlassSheenPainter();
+
+  static const double _height = 18;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        const Offset(0, _height),
+        const <Color>[Color(0x1AFFFFFF), Color(0x00FFFFFF)],
+      );
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, _height), paint);
+  }
+
+  @override
+  bool shouldRepaint(_GlassSheenPainter oldDelegate) => false;
 }
 
 /// The colours of the panels the player opens (sheets, lists, menus). They
@@ -355,7 +404,9 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// A control over the picture: a black-glass circle with a white icon that
 /// turns white, with a black icon, while it is pressed. With [showLabel] it
 /// is a pill naming itself beside the icon, as the labelled actions under
-/// the timeline are.
+/// the timeline are. With [glass] it is a liquid-glass circle instead —
+/// the blurred translucent fill, gold hairline and top sheen the app's
+/// LiquidGlass uses — for the centre transport controls.
 class BetterPlayerControlButton extends StatefulWidget {
   const BetterPlayerControlButton({
     required this.icon,
@@ -364,6 +415,7 @@ class BetterPlayerControlButton extends StatefulWidget {
     this.iconColor = Colors.white,
     this.selected = false,
     this.backgroundColor,
+    this.glass = false,
     this.size = 44,
     this.iconSize = 22,
     this.showLabel = false,
@@ -382,6 +434,9 @@ class BetterPlayerControlButton extends StatefulWidget {
 
   /// The fill at rest; [BetterPlayerColors.idle] unless given.
   final Color? backgroundColor;
+
+  /// A liquid-glass circle instead of the flat dark one.
+  final bool glass;
   final double size;
   final double iconSize;
   final bool showLabel;
@@ -402,7 +457,10 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final active = enabled && (_pressed || widget.selected);
-    final background = active ? BetterPlayerColors.pressed : widget.backgroundColor ?? BetterPlayerColors.idle;
+    final glass = widget.glass && !active;
+    final background = active
+        ? BetterPlayerColors.pressed
+        : widget.backgroundColor ?? (widget.glass ? BetterPlayerColors.glassFill : BetterPlayerColors.idle);
     final foreground = active ? Colors.black : widget.iconColor;
     final glyph = widget.glyphBuilder?.call(foreground) ?? Icon(widget.icon, size: widget.iconSize, color: foreground);
     final radius = BorderRadius.circular(widget.size / 2);
@@ -411,7 +469,11 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
       curve: Curves.easeOut,
       height: widget.size,
       constraints: BoxConstraints(minWidth: widget.size),
-      decoration: BoxDecoration(color: background, borderRadius: radius),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: radius,
+        border: glass ? Border.all(color: BetterPlayerColors.gold.withValues(alpha: 0.28)) : null,
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: InkResponse(
@@ -449,6 +511,35 @@ class _BetterPlayerControlButtonState extends State<BetterPlayerControlButton> {
         ),
       ),
     );
+    if (glass) {
+      // The liquid-glass sheen along the top edge, over the fill, and the
+      // blur of the picture behind the circle. Phones that ask for less
+      // motion get the solid panel instead of the blur, the same rule the
+      // app's LiquidGlass uses.
+      final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+      button = Stack(
+        children: [
+          button,
+          if (!reduceMotion)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 18,
+              child: _GlassSheen(borderRadius: radius),
+            ),
+        ],
+      );
+      button = ClipRRect(
+        borderRadius: radius,
+        child: reduceMotion
+            ? button
+            : BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: button,
+              ),
+      );
+    }
     if (!enabled) button = Opacity(opacity: .4, child: button);
     if (!widget.showLabel) button = Tooltip(message: widget.label, child: button);
     return Semantics(button: true, label: widget.label, enabled: enabled, selected: widget.selected, child: button);
@@ -540,8 +631,13 @@ class BetterPlayerLiveBadge extends StatelessWidget {
   }
 }
 
-/// A dark panel rising from the bottom, for everything the player opens:
-/// a title, a close button and whatever list it holds.
+/// A glass panel rising from the bottom, for everything the player opens:
+/// a title, a close button and whatever list it holds. The liquid-glass
+/// look the app's sheets use — dark translucent fill blurring the picture
+/// behind it, gold hairline, glossy top edge — restated here, since the
+/// package cannot import the app's LiquidGlass; the values are kept
+/// identical. A dark panel whatever the app's theme, as the panels it
+/// opens always sit over the video.
 class BetterPlayerModalSheet extends StatelessWidget {
   const BetterPlayerModalSheet({required this.title, required this.child, this.subtitle, this.closeLabel, super.key});
 
@@ -553,31 +649,67 @@ class BetterPlayerModalSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
-    final colors = BetterPlayerPanelColors.of(context);
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    const radius = BorderRadius.vertical(top: Radius.circular(16));
+    Widget panel = Container(
+      decoration: BoxDecoration(
+        color: reduceMotion ? const Color(0xFF17181A) : const Color(0xFF1B1C1E).withValues(alpha: 0.62),
+        borderRadius: radius,
+        border: Border.all(color: BetterPlayerColors.gold.withValues(alpha: 0.28)),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          // Glossy highlight along the top edge, as on the app's glass.
+          if (!reduceMotion)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 18,
+              child: _GlassSheen(borderRadius: radius),
+            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              BetterPlayerPanelHeader(title: title, subtitle: subtitle, closeLabel: closeLabel),
+              Flexible(child: child),
+            ],
+          ),
+        ],
+      ),
+    );
+    panel = ClipRRect(
+      borderRadius: radius,
+      child: reduceMotion
+          ? panel
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: panel,
+            ),
+    );
     return SafeArea(
       top: false,
       child: Align(
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 640, maxHeight: height * .9),
-          child: Material(
-            color: colors.panel,
-            clipBehavior: Clip.antiAlias,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 8),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(color: colors.track, borderRadius: BorderRadius.circular(99)),
-                ),
-                BetterPlayerPanelHeader(title: title, subtitle: subtitle, closeLabel: closeLabel),
-                Flexible(child: child),
-              ],
-            ),
-          ),
+          child: panel,
         ),
       ),
     );

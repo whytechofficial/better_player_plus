@@ -64,4 +64,22 @@ void main() {
     expect(event.eventType, VideoEventType.networkUsage);
     expect(event.bytesTransferred, 16777216);
   });
+
+  test('parses no playable video track events', () async {
+    const eventChannel = EventChannel('better_player_channel/videoEvents1');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
+      eventChannel,
+      MockStreamHandler.inline(
+        onListen: (_, sink) => sink.success(<String, dynamic>{'event': 'noPlayableVideoTrack', 'key': 'live'}),
+      ),
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(eventChannel, null),
+    );
+
+    final event = await player.videoEventsFor(1).first;
+
+    expect(event.eventType, VideoEventType.noPlayableVideoTrack);
+    expect(event.key, 'live');
+  });
 }

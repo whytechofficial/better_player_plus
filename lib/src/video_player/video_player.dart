@@ -313,6 +313,10 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       case VideoEventType.networkUsage:
         // Counted by BetterPlayerController.
         break;
+      case VideoEventType.noPlayableVideoTrack:
+        // No video value to update; BetterPlayerController forwards it to
+        // listeners (live TV ends the stall with "channel unavailable").
+        break;
       case VideoEventType.connectivityChanged:
         final available = event.isNetworkAvailable ?? true;
         if (available != value.isNetworkAvailable) {

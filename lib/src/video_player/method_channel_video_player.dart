@@ -352,6 +352,9 @@ class MethodChannelVideoPlayer extends VideoPlayerPlatform {
               isNetworkAvailable: map['online'] as bool? ?? true,
             );
 
+          case 'noPlayableVideoTrack':
+            return VideoEvent(eventType: VideoEventType.noPlayableVideoTrack, key: key);
+
           default:
             return VideoEvent(eventType: VideoEventType.unknown, key: key);
         }
