@@ -57,13 +57,21 @@ class DisguisedSegmentDataSource(
             // Beta86: HBO Family's segment opens fail in Cronet's skipFully
             // — a resume request the server answered with 200 instead of
             // 206, then the body died mid-skip. Retry once on a fresh
-            // upstream with the SAME DataSpec, never at position 0, so the
-            // bytes served are exactly the ones requested. Only before any
-            // byte was read: the sniffing below has not run yet, so the
-            // retry cannot disturb it. Without a factory (unit tests, direct
+            // upstream. Beta87: a same-spec retry cannot fix this when the
+            // server deterministically answers 200 to the Range resume —
+            // the fresh upstream fails the same skip again, and the
+            // segment (then the player) stalls for good. So for a resume
+            // (position != 0) re-request from position 0 instead and
+            // discard the already-consumed prefix with plain sequential
+            // reads: no skipFully is involved, so the 200 response is
+            // consumed normally, and the bytes served afterwards are
+            // exactly the ones requested. A full request (position 0)
+            // keeps the plain same-spec retry. Only before any byte was
+            // read: the sniffing below has not run yet, so the retry
+            // cannot disturb it. Without a factory (unit tests, direct
             // construction) there is nothing to retry with. If the retry
-            // also fails, its error propagates, exactly as today's failure
-            // does.
+            // also fails, its error propagates, exactly as today's
+            // failure does.
             val factory = upstreamFactory ?: throw openError
             Log.i(
                 TAG,
@@ -82,7 +90,34 @@ class DisguisedSegmentDataSource(
             for (listener in transferListeners) {
                 fresh.addTransferListener(listener)
             }
-            fresh.open(dataSpec)
+            if (dataSpec.position == 0L) {
+                fresh.open(dataSpec)
+            } else {
+                val fullLength = fresh.open(
+                    dataSpec.buildUpon().setPosition(0)
+                        .setLength(C.LENGTH_UNSET.toLong()).build()
+                )
+                var toSkip = dataSpec.position
+                val scratch = ByteArray(READ_CHUNK_BYTES)
+                while (toSkip > 0) {
+                    val want = minOf(scratch.size.toLong(), toSkip).toInt()
+                    val read = fresh.read(scratch, 0, want)
+                    if (read == C.RESULT_END_OF_INPUT) throw openError
+                    toSkip -= read
+                }
+                val available = if (fullLength == C.LENGTH_UNSET.toLong()) {
+                    C.LENGTH_UNSET.toLong()
+                } else {
+                    maxOf(0L, fullLength - dataSpec.position)
+                }
+                if (dataSpec.length != C.LENGTH_UNSET.toLong() &&
+                    available != C.LENGTH_UNSET.toLong()
+                ) {
+                    minOf(available, dataSpec.length)
+                } else {
+                    available
+                }
+            }
         }
         // A byte range of a disguised segment cannot be mapped onto its payload.
         if (dataSpec.position != 0L || dataSpec.length != C.LENGTH_UNSET.toLong()) {

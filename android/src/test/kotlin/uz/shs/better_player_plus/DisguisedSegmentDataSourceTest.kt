@@ -40,6 +40,35 @@ class DisguisedSegmentDataSourceTest {
         source.close()
     }
 
+    @Test fun retriesRangeResumeFromPositionZero() {
+        // HBO Family: the server answers a Range resume with 200 instead
+        // of 206 and the body dies mid-skip in Cronet's skipFully, so a
+        // same-spec retry fails the same way. The wrapper must re-request
+        // from position 0 and discard the consumed prefix locally.
+        val bytes = ByteArray(64) { it.toByte() }
+        val factory = DataSource.Factory { RangeBrokenSource(bytes) }
+        val source = DisguisedSegmentDataSource.Factory(factory).createDataSource()
+        val spec = DataSpec.Builder().setUri(Uri.parse("https://cdn.test/seg")).setPosition(4).build()
+        val length = source.open(spec)
+        assertEquals((bytes.size - 4).toLong(), length)
+        assertArrayEquals(bytes.copyOfRange(4, bytes.size), readAll(source))
+        source.close()
+    }
+
+    @Test fun retriesTransientOpenFailure() {
+        // A full request that fails once (transient) still retries with
+        // the same spec and serves the whole resource.
+        val bytes = ByteArray(32) { it.toByte() }
+        val created = java.util.concurrent.atomic.AtomicInteger(0)
+        val factory = DataSource.Factory {
+            FlakySource(bytes, failFirst = created.incrementAndGet() == 1)
+        }
+        val source = DisguisedSegmentDataSource.Factory(factory).createDataSource()
+        assertEquals(bytes.size.toLong(), source.open(fullSpec()))
+        assertArrayEquals(bytes, readAll(source))
+        source.close()
+    }
+
     @Test fun unwrapsGzipTransportStreamFromRgbPngPixels() {
         assertUnwraps(pixelPng(ts, colorType = 2))
     }
@@ -142,6 +171,30 @@ class DisguisedSegmentDataSourceTest {
         private val headers: Map<String, List<String>>,
     ) : DataSource by ByteArrayDataSource(bytes) {
         override fun getResponseHeaders(): Map<String, List<String>> = headers
+    }
+
+    /** Simulates HBO Family's server: Range resumes are answered with a
+     * 200 the client cannot skip, so any open at position != 0 fails. */
+    private class RangeBrokenSource(bytes: ByteArray) : DataSource by ByteArrayDataSource(bytes) {
+        override fun open(dataSpec: DataSpec): Long {
+            if (dataSpec.position != 0L) throw java.io.IOException("server ignored Range")
+            return super.open(dataSpec)
+        }
+    }
+
+    private class FlakySource(
+        bytes: ByteArray,
+        private val failFirst: Boolean,
+    ) : DataSource by ByteArrayDataSource(bytes) {
+        private var opened = false
+
+        override fun open(dataSpec: DataSpec): Long {
+            if (failFirst && !opened) {
+                opened = true
+                throw java.io.IOException("transient open failure")
+            }
+            return super.open(dataSpec)
+        }
     }
 
     private companion object {
