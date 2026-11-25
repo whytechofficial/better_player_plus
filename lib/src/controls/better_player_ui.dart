@@ -404,6 +404,46 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
 }
 
+/// The blur a glass player control applies to the picture behind it.
+/// Beta100 item 5: it was sigma 20, and every glass control carried its
+/// own BackdropFilter, so the centre cluster and the pill bar re-blurred
+/// their regions on every video frame while the controls were up — the
+/// frame drops Aadil saw. Aadil picked sigma 10 ("reduce the blur strength
+/// from 20 to like 10 or 9"): at 0 the buttons stop reading as glass (flat
+/// dark chips, white icons lost on bright scenes); at 10 the video behind
+/// stays softly visible — the clear-glass look — at roughly a quarter of
+/// sigma-20's blur cost. Deliberately NOT the app's sigma-8 light
+/// standard: player controls are the one place the stronger blur stays.
+const double _glassBlurSigma = 10.0;
+
+/// One shared blur behind a whole row of glass controls, instead of one
+/// BackdropFilter per button (beta100 item 5). The buttons inside pass
+/// `blur: false` to [BetterPlayerControlButton] and keep their translucent
+/// fill, hairline and sheen; the blur lives once, behind the row, clipped
+/// to the row's stadium shape. The region between buttons is blurred too —
+/// a rectangle behind the row — which reads the same as the per-button
+/// blurs once the fills sit on top of it. Phones that ask for less motion
+/// get no blur at all, the same rule the button uses on its own.
+class BetterPlayerSharedGlassBlur extends StatelessWidget {
+  const BetterPlayerSharedGlassBlur({required this.borderRadius, required this.child, super.key});
+
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) return child;
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: _glassBlurSigma, sigmaY: _glassBlurSigma),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// A control over the picture: a black-glass circle with a white icon, or
 /// with [glass] a liquid-glass circle — the blurred translucent fill,
 /// theme-primary hairline and top sheen the app's LiquidGlass uses — for
@@ -428,6 +468,7 @@ class BetterPlayerControlButton extends StatelessWidget {
     this.selected = false,
     this.backgroundColor,
     this.glass = false,
+    this.blur = true,
     this.size = 44,
     this.iconSize = 22,
     this.showLabel = false,
@@ -449,6 +490,13 @@ class BetterPlayerControlButton extends StatelessWidget {
 
   /// A liquid-glass circle instead of the flat dark one.
   final bool glass;
+
+  /// Blur the picture behind this button itself. False when a parent
+  /// already blurs behind a whole row of controls — [BetterPlayerSharedGlassBlur] —
+  /// so the button keeps its fill, hairline and sheen but adds no second
+  /// BackdropFilter (beta100 item 5).
+  final bool blur;
+
   final double size;
   final double iconSize;
   final bool showLabel;
@@ -553,10 +601,10 @@ class BetterPlayerControlButton extends StatelessWidget {
       );
       button = ClipRRect(
         borderRadius: radius,
-        child: reduceMotion
+        child: reduceMotion || !blur
             ? button
             : BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ui.ImageFilter.blur(sigmaX: _glassBlurSigma, sigmaY: _glassBlurSigma),
                 child: button,
               ),
       );
