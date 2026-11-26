@@ -344,4 +344,60 @@ void main() {
     // why they can assert no ImageFiltered at all.
     expect(const BetterPlayerConfiguration().enableAmbientGlow, isFalse);
   });
+
+  testWidgets('gesture pill: the app glass pill, not the stock black pill',
+      (tester) async {
+    // Beta110 item 6: the volume/brightness feedback pill (and the
+    // seek/hold-speed pill — the same widget) was the one player
+    // control still on its own stock style: black at 65% with no
+    // border. It is the app's glass pill now — the near-clear fill and
+    // the theme-primary hairline every other player control uses
+    // (beta91 item 4a: gold in the brand theme, the dynamic colour
+    // when Material 3 theming is on).
+    const gold = Color(0xFFD89838);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          colorScheme: const ColorScheme.dark(primary: gold),
+        ),
+        home: const Material(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BetterPlayerGesturePill(
+                  icon: Icons.volume_up,
+                  label: '64%',
+                  value: 0.64,
+                ),
+                SizedBox(height: 12),
+                BetterPlayerGesturePill(
+                  icon: Icons.brightness_6,
+                  label: '26%',
+                  value: 0.26,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(BetterPlayerGesturePill), findsNWidgets(2));
+    for (final pill in tester.widgetList<DecoratedBox>(
+      find.descendant(
+        of: find.byType(BetterPlayerGesturePill),
+        matching: find.byType(DecoratedBox),
+      ),
+    )) {
+      final decoration = pill.decoration as BoxDecoration;
+      expect(decoration.color, BetterPlayerColors.glassFill);
+      expect(decoration.border, isNotNull);
+      expect(
+        (decoration.border as Border).top.color,
+        gold.withValues(alpha: 0.28),
+      );
+    }
+    expect(find.byType(BackdropFilter), findsNothing);
+  });
 }

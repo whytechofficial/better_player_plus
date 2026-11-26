@@ -1240,7 +1240,23 @@ class BetterPlayerGesturePill extends StatelessWidget {
       liveRegion: true,
       label: label,
       child: DecoratedBox(
-        decoration: BoxDecoration(color: const Color(0xA6000000), borderRadius: BorderRadius.circular(24)),
+        // Beta110 item 6: the volume/brightness (and seek/hold-speed)
+        // feedback pill is the app's glass pill now, not its own stock
+        // black pill — the same near-clear fill and theme-accent
+        // hairline every other player control uses (beta91 item 4a:
+        // the hairline follows the theme primary — gold in the brand
+        // theme, the dynamic colour when Material 3 theming is on).
+        // The icon, label and slider stay white on it, as before.
+        decoration: BoxDecoration(
+          color: BetterPlayerColors.glassFill,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: Theme.of(context)
+                .colorScheme
+                .primary
+                .withValues(alpha: 0.28),
+          ),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           child: Row(
