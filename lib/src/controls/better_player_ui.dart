@@ -50,6 +50,12 @@ abstract final class BetterPlayerColors {
 /// out a few pixels down, as on the app's LiquidGlass. Painted, not a
 /// gradient [DecoratedBox], so the overlay's scrim stays the only
 /// gradient box in the controls tree.
+///
+/// Beta109 problem 8: the control buttons NO LONGER use this — its
+/// clip (the button's radius on an 18dp-tall box) did not follow the
+/// button's circle, so the wash rendered as a rectangular slab behind
+/// every control. Only the modal sheet still uses it, where the clip
+/// matches the panel it sits on.
 class _GlassSheen extends StatelessWidget {
   const _GlassSheen({required this.borderRadius});
 
@@ -420,14 +426,17 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// video texture, so the filters were deleted rather than reshaped
 /// again. The only blur left in the fork is the ambient glow's
 /// (untouched — a video effect in the letterbox gutters, gated off by
-/// default, not a control blur). The glass look is the fill, the
-/// hairline and the painted top sheen only.
+/// default, not a control blur). Beta109 problem 8 deleted the painted
+/// top sheen from the control buttons too: its clip did not follow the
+/// button's circle either, so it rendered as a rectangular slab behind
+/// every control — the layer he was still seeing in beta108. The glass
+/// look is the fill and the hairline only.
 
 /// A control over the picture: a black-glass circle with a white icon, or
-/// with [glass] a liquid-glass circle — the translucent fill,
-/// theme-primary hairline and top sheen the app's LiquidGlass uses — for
-/// the centre transport controls. With [showLabel] it is a pill naming
-/// itself beside the icon, as the labelled actions under the timeline are.
+/// with [glass] a liquid-glass circle — the translucent fill and
+/// theme-primary hairline the app's LiquidGlass uses — for the centre
+/// transport controls. With [showLabel] it is a pill naming itself
+/// beside the icon, as the labelled actions under the timeline are.
 ///
 /// Beta108 item 4 (Aadil, Nov 26, "remove the blur completely from
 /// the player"): there is NO blur behind these controls — no
@@ -437,9 +446,13 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// behind every control on his phone, so the filters were deleted
 /// outright; the exact engine-level reason the clip did not contain
 /// the blur is not established from code reading, and removal makes
-/// it moot. The glass look is the fill, the hairline and the sheen
-/// only — which is also why the player costs no blur passes over the
-/// video anymore. The seek bar carries no blur either: a stadium clip
+/// it moot. Beta109 problem 8 deleted the painted top sheen from
+/// these buttons for the same reason — its clip did not follow the
+/// circle either, so the white wash rendered full-width past the
+/// circle's top corners as the rectangular slab he was still seeing
+/// in beta108. The glass look is the fill and the hairline only —
+/// which is also why the player costs no blur passes over the video
+/// anymore. The seek bar carries no blur either: a stadium clip
 /// around a full-width bar would still read as a wide rectangle,
 /// which is what he asked to lose.
 ///
@@ -594,29 +607,18 @@ class BetterPlayerControlButton extends StatelessWidget {
         ),
       ),
     );
-    if (glassFill) {
-      // Beta108 item 4: NO blur behind the controls at all. The
-      // beta107 per-button BackdropFilter (clipped to the button's own
-      // circle/pill) still rendered a rectangular blurred patch behind
-      // every control on his phone, so the filter is deleted, not
-      // reshaped. What stays is the fill, the hairline and the painted
-      // top sheen — the sheen off under reduced motion, as before.
-      final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-      if (!reduceMotion) {
-        button = Stack(
-          children: [
-            button,
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: 18,
-              child: _GlassSheen(borderRadius: radius),
-            ),
-          ],
-        );
-      }
-    }
+    // Beta109 problem 8 (Aadil, Nov 26, "remove that layer"): the
+    // painted top sheen is GONE from the control buttons. It was the
+    // rectangular slab still showing behind every control in beta108 —
+    // not a blur (there was none left). The sheen's clip,
+    // BorderRadius.circular(size/2) on an 18dp-tall box, did not follow
+    // the button's circle: on the short box the radius clamps to a
+    // stadium, so the white wash rendered full-width past the circle's
+    // top corners, clearest above the centre transport buttons and
+    // the bottom-row pills. Deleted, not reshaped — he asked for the
+    // layer to go. The glass look is the fill and the hairline only.
+    // (The modal sheet keeps its own top gloss: its clip matches the
+    // panel it sits on, so it never overhangs.)
     if (!enabled) button = Opacity(opacity: .4, child: button);
     if (!showLabel) button = Tooltip(message: label, child: button);
     return Semantics(button: true, label: label, enabled: enabled, selected: selected, child: button);

@@ -5,20 +5,37 @@
 // or pill — and the rectangular blurred patch still showed behind
 // every control on his phone, the clip not containing the blur over
 // the video texture. So the filters were deleted outright, from the
-// buttons and from the modal sheet alike. What remains of the glass
-// look is the translucent fill, the theme-primary hairline and the
-// painted top sheen — no BackdropFilter, no ImageFilter over the
-// controls. (The ambient glow is the deliberate exception: a video
-// effect in the letterbox gutters, gated off by default, not a
-// control blur — see the last test.)
+// buttons and from the modal sheet alike.
+//
+// Beta109 problem 8 (Aadil, Nov 26, "remove that layer"): the slab
+// was STILL there in beta108 — a rectangular patch behind every
+// control, clearest above the centre circles. It was not a blur
+// (there was none left); it was the painted top sheen. The sheen's
+// clip — BorderRadius.circular(size/2) on an 18dp-tall box — did not
+// follow the button's circle: on the short box the radius clamps to
+// a stadium, so the white wash rendered full-width past the circle's
+// top corners. The sheen is deleted from the control buttons now;
+// the glass look is the translucent fill and the theme-primary
+// hairline only. The modal sheet keeps its own top gloss: its clip
+// (top radius 16) matches the panel it sits on, so it never
+// overhangs, and it is not a control over the video. (The ambient
+// glow is the deliberate exception: a video effect in the letterbox
+// gutters, gated off by default, not a control blur — see the last
+// test.)
 //
 // These tests assert the removal everywhere the blur used to live:
 // a lone glass button, a labelled pill, a row of buttons, the pumped
 // player's transport cluster and pill bar, and the modal sheet —
-// plus that the fill, hairline and sheen survived the deletion.
+// plus that the fill and hairline survived the deletion, that the
+// sheen is gone from the buttons, and — pixel by pixel — that
+// nothing at all paints outside a glass circle.
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -46,7 +63,9 @@ bool _buttonHasHairline(WidgetTester tester, Key key) {
 /// the button whose painter is the _GlassSheenPainter. (Every button
 /// also carries one shape-border CustomPaint from the Material ink, so
 /// a raw CustomPaint count cannot tell the sheen apart; the painter
-/// type can.) It is paint, not blur, and it stays.
+/// type can.) Beta109 problem 8: the sheen is GONE from the buttons —
+/// its clip did not follow the circle, so it rendered as the
+/// rectangular slab behind every control.
 bool _buttonHasSheen(WidgetTester tester, Key key) {
   final paints = tester.widgetList<CustomPaint>(
     find.descendant(of: find.byKey(key), matching: find.byType(CustomPaint)),
@@ -62,12 +81,15 @@ void _expectNoBlur(WidgetTester tester) {
   expect(find.byType(ImageFiltered), findsNothing, reason: 'no ImageFiltered over the controls either');
 }
 
-/// A glass button keeps the glass look without the blur: the light
-/// fill, the hairline and the painted sheen.
+/// A glass button keeps the glass look without the blur — and without
+/// the painted top sheen either (beta109 problem 8: the sheen's clip
+/// did not follow the button's circle, so it rendered as a rectangular
+/// slab behind every control). The fill and the hairline stay; the
+/// sheen is gone.
 void _expectGlassWithoutBlur(WidgetTester tester, Key key) {
   expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key keeps its glass fill');
   expect(_buttonHasHairline(tester, key), isTrue, reason: '$key keeps its hairline');
-  expect(_buttonHasSheen(tester, key), isTrue, reason: '$key keeps its painted top sheen');
+  expect(_buttonHasSheen(tester, key), isFalse, reason: '$key has no painted top sheen anymore');
 }
 
 Future<BetterPlayerMockController> _pumpablePlayer() async {
@@ -92,7 +114,7 @@ void main() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
   });
 
-  testWidgets('glass button: no blur, light fill, hairline, sheen', (tester) async {
+  testWidgets('glass button: no blur, light fill, hairline, no sheen', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -114,6 +136,63 @@ void main() {
     const buttonKey = Key('glass_button');
     _expectNoBlur(tester);
     _expectGlassWithoutBlur(tester, buttonKey);
+  });
+
+  testWidgets('glass circle: nothing paints outside the circle', (tester) async {
+    // Beta109 problem 8: the slab, pixel by pixel. The old sheen strip
+    // spanned the button's full width at the top, so its white wash
+    // painted past the circle's top corners; a lone glass circle on a
+    // transparent background must leave every pixel outside the circle
+    // untouched. A 2dp tolerance ring covers the circle edge's own
+    // antialiasing; the slab reached far past it.
+    const size = 56.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          color: Colors.black,
+          child: Center(
+            // Tight box: the button's inner Center would otherwise
+            // expand to the window width under loose constraints.
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: RepaintBoundary(
+                key: const Key('circle_boundary'),
+                child: BetterPlayerControlButton(
+                  key: const Key('circle_button'),
+                  icon: Icons.play_arrow,
+                  label: 'Play',
+                  size: size,
+                  glass: true,
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('circle_boundary')));
+    final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1.0));
+    expect(image, isNotNull);
+    expect(image!.width, size.toInt());
+    expect(image.height, size.toInt());
+    final bytes = await tester.runAsync(() => image.toByteData(format: ui.ImageByteFormat.rawRgba));
+    final data = bytes!.buffer.asUint8List();
+    final radius = size / 2;
+    final center = Offset(radius, radius);
+    for (var y = 0; y < image.height; y++) {
+      for (var x = 0; x < image.width; x++) {
+        final dx = x + 0.5 - center.dx;
+        final dy = y + 0.5 - center.dy;
+        if (math.sqrt(dx * dx + dy * dy) > radius + 2) {
+          final i = (y * image.width + x) * 4;
+          expect(data[i + 3], 0, reason: 'pixel ($x, $y) outside the circle is painted (alpha ${data[i + 3]})');
+        }
+      }
+    }
   });
 
   testWidgets('glass fill is light, not dark smoke', (tester) async {

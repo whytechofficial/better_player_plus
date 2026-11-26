@@ -407,7 +407,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
     // behind the cluster at all — the beta100 shared blur rendered as
     // one huge pill across the three circles (the gaps blurred too), and
     // any blur over moving video costs frames. Three separate circles
-    // now, each with its translucent fill, hairline and sheen, nothing
+    // now, each with its translucent fill and hairline, nothing
     // behind them.
     return Directionality(
       textDirection: TextDirection.ltr,
