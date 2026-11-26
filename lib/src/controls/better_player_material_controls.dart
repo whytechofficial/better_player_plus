@@ -674,13 +674,28 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
             textScaler: textScaler,
             maxLines: 1,
           )..layout();
-          needed += painter.width + 22 + 8 + 28 + 8;
+          // Beta108: a labelled pill is exactly its label plus its
+          // fixed chrome ([BetterPlayerControlButton.labelledChromeWidth]:
+          // 12dp padding each side + the 22dp icon + the 6dp
+          // icon–label gap + the 1dp glass hairline each side = 54dp).
+          // The old formula added label + 22 + 8 + 28 + 8 = label + 66:
+          // a second 8dp gap the button never renders, and it missed
+          // the hairline — measured on Roboto Bold 14 it overestimated
+          // by ~5dp per action, 35dp across the 7-action episode row,
+          // which flipped the gate to icon-only circles (the old
+          // formula wanted ~901dp where the landscape row has ~867dp
+          // on a ~915dp screen; the pills' real width was ~866dp).
+          // With the corrected formula, the tightened chrome and the
+          // 'Next' label, the episode row wants ~764dp — ~103dp of
+          // margin, ~84dp even at 1.25x speed.
+          needed += painter.width + BetterPlayerControlButton.labelledChromeWidth;
           painter.dispose();
         }
         final labelled = needed <= constraints.maxWidth;
         // Beta104: no shared blur behind the pill bar — the beta100 one
         // blurred the whole bar as a single strip over the video, and
-        // any blur over moving video costs frames. The pills keep their
+        // any blur over moving video costs frames. Beta108: the
+        // per-button blur is gone too, so the pills keep their
         // translucent fill, hairline and sheen, nothing behind them.
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,

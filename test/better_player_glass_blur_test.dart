@@ -1,19 +1,21 @@
-// Beta107 item 4(e) (Aadil, Nov 26, "make that square into a circle
-// on that circled areas, and turn that square into a pill on the pill
-// areas"): the blur is BACK in the player controls, but SHAPE-MATCHED.
-// Beta104 deleted every filter (the beta100 shared blur read as one
-// huge pill across the centre cluster and a wide strip behind the pill
-// bar); the rectangles he still saw in his screenshots are that shared
-// blur's shape. Each glass button now carries ONE BackdropFilter of its
-// own, clipped to the button's own shape — a circle behind a round
-// control, a pill behind a labelled pill control — never a rectangle,
-// never a shared strip behind a row. (The modal sheet keeps its light
-// sigma-3 blur — a transient picker over static video — and the ambient
-// glow is untouched.)
+// Beta108 item 4 (Aadil, Nov 26, "remove the blur completely from
+// the player"): there is NO blur behind the player controls anymore.
+// Beta104 deleted the shared blur, beta107 brought back one
+// BackdropFilter per glass button, clipped to the button's own circle
+// or pill — and the rectangular blurred patch still showed behind
+// every control on his phone, the clip not containing the blur over
+// the video texture. So the filters were deleted outright, from the
+// buttons and from the modal sheet alike. What remains of the glass
+// look is the translucent fill, the theme-primary hairline and the
+// painted top sheen — no BackdropFilter, no ImageFilter over the
+// controls. (The ambient glow is the deliberate exception: a video
+// effect in the letterbox gutters, gated off by default, not a
+// control blur — see the last test.)
 //
-// These tests assert both halves: every glass button has exactly one
-// filter, clipped to its own stadium radius, and no filter sits above
-// a button or a row (no shared blur anywhere).
+// These tests assert the removal everywhere the blur used to live:
+// a lone glass button, a labelled pill, a row of buttons, the pumped
+// player's transport cluster and pill bar, and the modal sheet —
+// plus that the fill, hairline and sheen survived the deletion.
 
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
@@ -40,43 +42,49 @@ bool _buttonHasHairline(WidgetTester tester, Key key) {
   return (container.decoration as BoxDecoration?)?.border != null;
 }
 
-/// The BackdropFilters under a button: exactly one, shape-matched.
-List<BackdropFilter> _filtersUnder(WidgetTester tester, Key key) =>
-    tester.widgetList<BackdropFilter>(
-      find.descendant(of: find.byKey(key), matching: find.byType(BackdropFilter)),
-    ).toList();
+/// The painted top sheen on a glass button: the one CustomPaint under
+/// the button whose painter is the _GlassSheenPainter. (Every button
+/// also carries one shape-border CustomPaint from the Material ink, so
+/// a raw CustomPaint count cannot tell the sheen apart; the painter
+/// type can.) It is paint, not blur, and it stays.
+bool _buttonHasSheen(WidgetTester tester, Key key) {
+  final paints = tester.widgetList<CustomPaint>(
+    find.descendant(of: find.byKey(key), matching: find.byType(CustomPaint)),
+  );
+  return paints.any((paint) => paint.painter.runtimeType.toString() == '_GlassSheenPainter');
+}
 
-int _filtersAbove(WidgetTester tester, Key key) => find
-    .ancestor(of: find.byKey(key), matching: find.byType(BackdropFilter))
-    .evaluate()
-    .length;
+/// No blur anywhere in the pumped tree: no BackdropFilter (the
+/// beta107 per-button filters and the sheet's sigma-3 filter) and no
+/// ImageFiltered over the controls either.
+void _expectNoBlur(WidgetTester tester) {
+  expect(find.byType(BackdropFilter), findsNothing, reason: 'no BackdropFilter anywhere in the player controls');
+  expect(find.byType(ImageFiltered), findsNothing, reason: 'no ImageFiltered over the controls either');
+}
 
-/// A filter is shape-matched when it sits inside a ClipRRect whose
-/// radius is half the button's own height — a circle for an icon-only
-/// button (height == width), a stadium pill for a labelled one (wider
-/// than tall). A filter with no ClipRRect ancestor, or a radius that
-/// does not match the button, would blur a rectangle behind the control.
-void _expectShapeMatchedBlur(WidgetTester tester, Key key) {
-  final filters = _filtersUnder(tester, key);
-  expect(filters, hasLength(1), reason: '$key carries exactly one blur');
-  // The blur clip is the FIRST ClipRRect above the filter (the
-  // filter's own parent); anything further up is the player's own
-  // clipping, not this blur's shape.
-  final clips = tester.widgetList<ClipRRect>(
-    find.ancestor(
-      of: find.byWidget(filters.single),
-      matching: find.byType(ClipRRect),
+/// A glass button keeps the glass look without the blur: the light
+/// fill, the hairline and the painted sheen.
+void _expectGlassWithoutBlur(WidgetTester tester, Key key) {
+  expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key keeps its glass fill');
+  expect(_buttonHasHairline(tester, key), isTrue, reason: '$key keeps its hairline');
+  expect(_buttonHasSheen(tester, key), isTrue, reason: '$key keeps its painted top sheen');
+}
+
+Future<BetterPlayerMockController> _pumpablePlayer() async {
+  final videoController = MockVideoPlayerController();
+  final mockController = BetterPlayerMockController(
+    const BetterPlayerConfiguration(
+      controlsConfiguration: BetterPlayerControlsConfiguration(
+        enablePlaybackSpeed: true,
+        showSubtitlesButton: true,
+        showQualitiesButton: true,
+      ),
     ),
   );
-  expect(clips, isNotEmpty,
-      reason: '$key blur is clipped to the control shape, never a rectangle');
-  final clipRRect = clips.first;
-  final height = tester.getSize(find.byKey(key)).height;
-  expect(
-    clipRRect.borderRadius,
-    BorderRadius.circular(height / 2),
-    reason: '$key blur radius is half the control height (circle or pill)',
-  );
+  mockController.videoPlayerController = videoController;
+  await mockController.setupDataSource(BetterPlayerDataSource.network('https://example.com/video.mp4'));
+  videoController.value = VideoPlayerValue(duration: const Duration(minutes: 2), isPlaying: true);
+  return mockController;
 }
 
 void main() {
@@ -84,8 +92,7 @@ void main() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
   });
 
-  testWidgets('glass button: one shape-matched blur, light fill, hairline',
-      (tester) async {
+  testWidgets('glass button: no blur, light fill, hairline, sheen', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -105,11 +112,8 @@ void main() {
     await tester.pump();
 
     const buttonKey = Key('glass_button');
-    _expectShapeMatchedBlur(tester, buttonKey);
-    expect(_filtersAbove(tester, buttonKey), 0,
-        reason: 'nothing above it blurs either — no shared strip');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill);
-    expect(_buttonHasHairline(tester, buttonKey), isTrue);
+    _expectNoBlur(tester);
+    _expectGlassWithoutBlur(tester, buttonKey);
   });
 
   testWidgets('glass fill is light, not dark smoke', (tester) async {
@@ -120,8 +124,7 @@ void main() {
     expect((BetterPlayerColors.glassFill.a * 255.0).round(), lessThan(64));
   });
 
-  testWidgets('labelled glass button: the blur is a pill, not a rectangle',
-      (tester) async {
+  testWidgets('labelled glass pill: no blur, still a pill', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -142,16 +145,14 @@ void main() {
     await tester.pump();
 
     const buttonKey = Key('pill_button');
-    // A labelled button is wider than tall: the clip is a stadium.
+    // A labelled button is wider than tall: a pill, not a circle.
     final size = tester.getSize(find.byKey(buttonKey));
     expect(size.width, greaterThan(size.height));
-    _expectShapeMatchedBlur(tester, buttonKey);
-    expect(_filtersAbove(tester, buttonKey), 0);
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill);
+    _expectNoBlur(tester);
+    _expectGlassWithoutBlur(tester, buttonKey);
   });
 
-  testWidgets('three glass buttons in a row: one clipped blur each, none shared',
-      (tester) async {
+  testWidgets('three glass buttons in a row: no blur anywhere', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -176,39 +177,19 @@ void main() {
     );
     await tester.pump();
 
-    // Three buttons, three filters — one per button, none shared
-    // behind the row (that is what rendered as one huge pill).
-    expect(find.byType(BackdropFilter), findsNWidgets(3));
+    _expectNoBlur(tester);
     for (var i = 0; i < 3; i++) {
-      final key = Key('row_button_$i');
-      _expectShapeMatchedBlur(tester, key);
-      expect(_filtersAbove(tester, key), 0);
-      expect(_buttonFill(tester, key), BetterPlayerColors.glassFill);
-      expect(_buttonHasHairline(tester, key), isTrue);
+      _expectGlassWithoutBlur(tester, Key('row_button_$i'));
     }
   });
 
-  testWidgets('player transport cluster: three separate circles, each blurred',
-      (tester) async {
+  testWidgets('player transport cluster: three separate circles, no blur', (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final videoController = MockVideoPlayerController();
-    final mockController = BetterPlayerMockController(
-      const BetterPlayerConfiguration(
-        controlsConfiguration: BetterPlayerControlsConfiguration(
-          enablePlaybackSpeed: true,
-          showSubtitlesButton: true,
-          showQualitiesButton: true,
-        ),
-      ),
-    );
-    mockController.videoPlayerController = videoController;
-    await mockController.setupDataSource(BetterPlayerDataSource.network('https://example.com/video.mp4'));
-    videoController.value = VideoPlayerValue(duration: const Duration(minutes: 2), isPlaying: true);
-
+    final mockController = await _pumpablePlayer();
     await tester.pumpWidget(MaterialApp(home: BetterPlayer(controller: mockController)));
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -217,37 +198,24 @@ void main() {
     const skipForwardKey = Key('better_player_material_controls_skip_forward_button');
     for (final key in [playPauseKey, skipBackKey, skipForwardKey]) {
       expect(find.byKey(key), findsOneWidget);
-      _expectShapeMatchedBlur(tester, key);
-      expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key must stay glass');
+      // Centre controls stay icon-only circles.
+      expect(
+        tester.widget<BetterPlayerControlButton>(find.byKey(key)).showLabel,
+        isFalse,
+        reason: '$key stays a circle',
+      );
+      _expectGlassWithoutBlur(tester, key);
     }
-    expect(
-      _filtersAbove(tester, playPauseKey),
-      0,
-      reason: 'no shared blur above the centre cluster — the beta100 one rendered as one huge pill',
-    );
+    _expectNoBlur(tester);
   });
 
-  testWidgets('player pill bar: each pill blurred to its own shape',
-      (tester) async {
+  testWidgets('player pill bar: labelled pills, glass look, no blur', (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final videoController = MockVideoPlayerController();
-    final mockController = BetterPlayerMockController(
-      const BetterPlayerConfiguration(
-        controlsConfiguration: BetterPlayerControlsConfiguration(
-          enablePlaybackSpeed: true,
-          showSubtitlesButton: true,
-          showQualitiesButton: true,
-        ),
-      ),
-    );
-    mockController.videoPlayerController = videoController;
-    await mockController.setupDataSource(BetterPlayerDataSource.network('https://example.com/video.mp4'));
-    videoController.value = VideoPlayerValue(duration: const Duration(minutes: 2), isPlaying: true);
-
+    final mockController = await _pumpablePlayer();
     await tester.pumpWidget(MaterialApp(home: BetterPlayer(controller: mockController)));
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -255,13 +223,46 @@ void main() {
     const lockKey = Key('better_player_lock_button');
     for (final key in [speedKey, lockKey]) {
       expect(find.byKey(key), findsOneWidget);
-      _expectShapeMatchedBlur(tester, key);
-      expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key must stay glass');
+      _expectGlassWithoutBlur(tester, key);
     }
+    _expectNoBlur(tester);
+  });
+
+  testWidgets('modal sheet: solid dark panel, no blur', (tester) async {
+    tester.view.physicalSize = const Size(1200, 675);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final mockController = await _pumpablePlayer();
+    await tester.pumpWidget(MaterialApp(home: BetterPlayer(controller: mockController)));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    tester.widget<BetterPlayerControlButton>(find.byKey(const Key('better_player_speed_button'))).onPressed!();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BetterPlayerModalSheet), findsOneWidget);
+    // The sheet keeps its solid dark panel fill (was a 0.62-alpha
+    // fill over a sigma-3 blur), its drag handle and its header.
     expect(
-      _filtersAbove(tester, speedKey),
-      0,
-      reason: 'no shared blur above the pill bar — the beta100 one blurred the whole bar as one strip',
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color == const Color(0xFF17181A),
+      ),
+      findsOneWidget,
+      reason: 'the sheet panel is solid dark, not translucent over blur',
     );
+    expect(find.byType(BetterPlayerSpeedSelector), findsOneWidget);
+    _expectNoBlur(tester);
+  });
+
+  test('ambient glow stays off by default, so nothing blurs the video', () {
+    // The deliberate exception: the glow is a video effect in the
+    // letterbox gutters, not a control blur — and it is opt-in. The
+    // pumped-player tests above run with the default (off), which is
+    // why they can assert no ImageFiltered at all.
+    expect(const BetterPlayerConfiguration().enableAmbientGlow, isFalse);
   });
 }

@@ -17,7 +17,11 @@ class BetterPlayerControlsStrings {
     this.tapToUnlock = 'Tap to unlock',
     this.episodes = 'Episodes',
     this.moreLikeThis = 'More like this',
-    this.nextEpisode = 'Next episode',
+    // Beta108: 'Next', not 'Next episode' — the episode row's seven
+    // pills need the margin (see _actionRow), and the skip-forward
+    // icon carries the meaning. This string is also the More-menu
+    // item's title, where 'Next' beside the same icon still reads.
+    this.nextEpisode = 'Next',
     this.audioAndSubtitles = 'Audio & Subtitles',
     this.audio = 'Audio',
     this.subtitles = 'Subtitles',

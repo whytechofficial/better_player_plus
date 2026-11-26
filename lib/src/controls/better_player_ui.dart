@@ -25,8 +25,10 @@ abstract final class BetterPlayerColors {
   /// shows through it almost untouched. Beta104: the dark tint is gone
   /// (Aadil, Nov 26 — the beta100 shared blur read as one huge pill
   /// across the centre controls, and the blur itself cost frames on
-  /// the home screen too, on his phone and a friend's). The blur is
-  /// gone with it: no BackdropFilter anywhere in the player controls
+  /// the home screen too, on his phone and a friend's). Beta108: the
+  /// beta107 per-button blur is gone too (Aadil, Nov 26 — the
+  /// shape-matched filters still read as rectangles over the video on
+  /// his phone). No BackdropFilter anywhere in the player controls
   /// (see [BetterPlayerControlButton]) — the fill, the hairline and
   /// the top sheen are what still read as glass.
   static const Color glassFill = Color(0x29FFFFFF);
@@ -410,15 +412,16 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
 }
 
-/// Beta107 item 4(e) revises beta104: the blur is back in the player
-/// controls, but SHAPE-MATCHED (see [BetterPlayerControlButton]) — one
+/// Beta108 item 4 (Aadil, Nov 26): the blur is gone from the player
+/// controls entirely — the beta107 shape-matched blur (one
 /// BackdropFilter per glass button, clipped to the button's own circle
-/// or pill, never a shared rectangle behind a row. The beta100 shared
-/// blur rendered as one huge pill across the three centre controls,
-/// and beta104 deleted every filter for it; Aadil, Nov 26, wants the
-/// blur shaped, not gone. The only other blur in the fork is the modal
-/// sheet's (sigma 3, transient picker, video static behind it) and the
-/// ambient glow's (untouched — not glass, not this bug).
+/// or pill) still rendered as a rectangular blurred patch behind every
+/// control on his phone, the clip not containing the blur over the
+/// video texture, so the filters were deleted rather than reshaped
+/// again. The only blur left in the fork is the ambient glow's
+/// (untouched — a video effect in the letterbox gutters, gated off by
+/// default, not a control blur). The glass look is the fill, the
+/// hairline and the painted top sheen only.
 
 /// A control over the picture: a black-glass circle with a white icon, or
 /// with [glass] a liquid-glass circle — the translucent fill,
@@ -426,22 +429,28 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// the centre transport controls. With [showLabel] it is a pill naming
 /// itself beside the icon, as the labelled actions under the timeline are.
 ///
-/// Beta107 item 4(e) (Aadil, Nov 26, "make that square into a circle
-/// on that circled areas, and turn that square into a pill on the pill
-/// areas"): the blur is back, SHAPE-MATCHED — a circle of blur behind
-/// each round control, a pill of blur behind each pill control, never
-/// a rectangle or square. One [BackdropFilter] per glass button,
-/// clipped to the button's own shape ([ClipRRect] with the button's
-/// stadium radius: a circle for an icon-only button, a stadium pill
-/// for an icon + label one), so the blurred area is exactly the
-/// control and nothing around it. The beta100 shared blur read as one
-/// huge pill across the centre cluster (the gaps blurred too); the
-/// per-button clip is what keeps the three circles three circles.
-/// Sigma 10, the beta100 value he saw. The blur is off under reduced
-/// motion, like the sheen, and an active (selected) button keeps its
-/// opaque white fill with no blur under it. The seek bar carries no
-/// blur: a stadium clip around a full-width bar would still read as
-/// a wide rectangle, which is what he asked to lose.
+/// Beta108 item 4 (Aadil, Nov 26, "remove the blur completely from
+/// the player"): there is NO blur behind these controls — no
+/// BackdropFilter anywhere in the player, per-button or shared. The
+/// beta107 shape-matched blur (one filter per button, clipped to the
+/// button's circle or pill) still showed a rectangular blurred patch
+/// behind every control on his phone, so the filters were deleted
+/// outright; the exact engine-level reason the clip did not contain
+/// the blur is not established from code reading, and removal makes
+/// it moot. The glass look is the fill, the hairline and the sheen
+/// only — which is also why the player costs no blur passes over the
+/// video anymore. The seek bar carries no blur either: a stadium clip
+/// around a full-width bar would still read as a wide rectangle,
+/// which is what he asked to lose.
+///
+/// A labelled pill's width is its label plus its fixed chrome: the
+/// horizontal padding ([labelledPadding] each side), the icon
+/// ([iconSize], 22 where the player uses the default), the
+/// icon–label gap ([labelledGap]) and the glass hairline (1 each
+/// side, measured: a glass pill renders 2dp wider than the same pill
+/// flat). [labelledChromeWidth] is that chrome at the default icon
+/// size, so the labelled gate in the material controls can compare
+/// the pills' real width against the row instead of a guessed one.
 ///
 /// The fill never follows the press: the old version drove the background
 /// off a `_pressed` bool fed by `InkResponse.onHighlightChanged`, which
@@ -492,10 +501,24 @@ class BetterPlayerControlButton extends StatelessWidget {
   /// can't carry (the seconds inside a skip arrow).
   final Widget Function(Color color)? glyphBuilder;
 
-  /// Beta107 item 4(e): the shape-matched blur's strength — the beta100
-  /// shared blur's value, the one he saw. The clip keeps the blurred
-  /// area minimal (only within the control's own shape) for performance.
-  static const double _glassBlurSigma = 10;
+  /// Horizontal padding inside a labelled pill, each side (beta108:
+  /// was 14 — tightened so the seven episode actions fit the row).
+  static const double labelledPadding = 12;
+
+  /// Gap between the icon and the label in a labelled pill (beta108:
+  /// was 8, tightened with the padding above).
+  static const double labelledGap = 6;
+
+  /// The glass hairline's width, each side. A glass pill renders 2dp
+  /// wider than its padding + icon + gap + label for it (measured).
+  static const double glassHairlineWidth = 1;
+
+  /// The fixed chrome of a labelled pill besides its label text, at
+  /// the default 22dp icon size: padding both sides + icon + gap +
+  /// hairline both sides = 54dp. The material controls' labelled gate
+  /// adds this to each measured label width (see the class doc).
+  static const double labelledChromeWidth =
+      2 * labelledPadding + 22 + labelledGap + 2 * glassHairlineWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -548,13 +571,13 @@ class BetterPlayerControlButton extends StatelessWidget {
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: showLabel ? 14 : 0),
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? labelledPadding : 0),
             child: showLabel
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       glyph,
-                      const SizedBox(width: 8),
+                      SizedBox(width: labelledGap),
                       Flexible(
                         child: Text(
                           label,
@@ -572,33 +595,17 @@ class BetterPlayerControlButton extends StatelessWidget {
       ),
     );
     if (glassFill) {
-      // Beta107 item 4(e): the shape-matched blur. One BackdropFilter
-      // behind this button only, clipped to the button's own shape —
-      // the stadium radius is a circle for an icon-only button and a
-      // pill for a labelled one — so the blurred area is exactly the
-      // control, never a rectangle or a shared strip behind a row.
-      // The filter sits UNDER the fill (the fill tints the blurred
-      // backdrop), and the sheen stays on top. Off under reduced
-      // motion, like the sheen: the filter still samples the backdrop
-      // on every video frame while the overlay is up.
+      // Beta108 item 4: NO blur behind the controls at all. The
+      // beta107 per-button BackdropFilter (clipped to the button's own
+      // circle/pill) still rendered a rectangular blurred patch behind
+      // every control on his phone, so the filter is deleted, not
+      // reshaped. What stays is the fill, the hairline and the painted
+      // top sheen — the sheen off under reduced motion, as before.
       final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-      button = Stack(
-        children: [
-          if (!reduceMotion)
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: radius,
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(
-                    sigmaX: _glassBlurSigma,
-                    sigmaY: _glassBlurSigma,
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-          button,
-          if (!reduceMotion)
+      if (!reduceMotion) {
+        button = Stack(
+          children: [
+            button,
             Positioned(
               left: 0,
               right: 0,
@@ -606,8 +613,9 @@ class BetterPlayerControlButton extends StatelessWidget {
               height: 18,
               child: _GlassSheen(borderRadius: radius),
             ),
-        ],
-      );
+          ],
+        );
+      }
     }
     if (!enabled) button = Opacity(opacity: .4, child: button);
     if (!showLabel) button = Tooltip(message: label, child: button);
@@ -702,11 +710,13 @@ class BetterPlayerLiveBadge extends StatelessWidget {
 
 /// A glass panel rising from the bottom, for everything the player opens:
 /// a title, a close button and whatever list it holds. The liquid-glass
-/// look the app's sheets use — dark translucent fill lightly blurring the
-/// picture behind it (beta104: sigma 3, was 20), theme-primary hairline,
-/// glossy top edge — restated here, since the package cannot import the
-/// app's LiquidGlass; the values are kept identical. A dark panel whatever
-/// the app's theme, as the panels it opens always sit over the video.
+/// look the app's sheets use — a solid dark panel, theme-primary
+/// hairline, glossy top edge — restated here, since the package cannot
+/// import the app's LiquidGlass; the values are kept identical. Beta108:
+/// the sheet's sigma-3 blur is gone with the rest of the player blur
+/// (Aadil, Nov 26 — no blur in the player at all); the panel keeps its
+/// solid dark fill, drag handle and header. A dark panel whatever the
+/// app's theme, as the panels it opens always sit over the video.
 class BetterPlayerModalSheet extends StatelessWidget {
   const BetterPlayerModalSheet({required this.title, required this.child, this.subtitle, this.closeLabel, super.key});
 
@@ -720,9 +730,11 @@ class BetterPlayerModalSheet extends StatelessWidget {
     final height = MediaQuery.sizeOf(context).height;
     final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     const radius = BorderRadius.vertical(top: Radius.circular(16));
-    Widget panel = Container(
+    // Beta108: a solid dark panel — no blur behind the sheet anymore
+    // (was a sigma-3 BackdropFilter over a 0.62-alpha fill).
+    final Widget panel = Container(
       decoration: BoxDecoration(
-        color: reduceMotion ? const Color(0xFF17181A) : const Color(0xFF1B1C1E).withValues(alpha: 0.62),
+        color: const Color(0xFF17181A),
         borderRadius: radius,
         // Beta91 item 4a: same as the glass control buttons — the
         // hairline follows the theme's primary (dynamic under
@@ -768,20 +780,6 @@ class BetterPlayerModalSheet extends StatelessWidget {
           ),
         ],
       ),
-    );
-    panel = ClipRRect(
-      borderRadius: radius,
-      child: reduceMotion
-          ? panel
-          : BackdropFilter(
-              // Beta104: was sigma 20 — the sheet is a transient picker
-              // (video static behind it), so the blur stays, but much
-              // lighter: 3, the app's new light standard. The sheet's
-              // dark fill stays dark (a modal list over video needs the
-              // contrast); it is a panel, not a pill.
-              filter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-              child: panel,
-            ),
     );
     return SafeArea(
       top: false,
