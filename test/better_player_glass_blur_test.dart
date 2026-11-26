@@ -1,12 +1,15 @@
-// Beta100 item 5: player controls dropped frames while visible, because
-// every glass control carried its own BackdropFilter (sigma 20) over the
-// moving video — the centre cluster and the pill bar re-blurred their
-// regions on every video frame. The fix: one shared BackdropFilter per
-// control region (sigma 10, Aadil's pick), with the individual buttons
-// rendering their translucent fill, hairline and sheen but no filter of
-// their own (`blur: false`). The glass look must survive the change, so
-// these tests assert both halves: the fill/border are still there, and
-// the blur layers are down to one per region.
+// Beta104: the beta100 shared blur is gone. It rendered as one huge pill
+// across the three centre controls (the gaps between the circles blurred
+// too, so the stadium shape read as a single bar, not three circles),
+// and any blur over moving video costs frames — the home screen dropped
+// frames too, on Aadil's phone and a friend's. So there is no
+// BackdropFilter anywhere in the player controls now: the buttons keep
+// their translucent fill, hairline and top sheen and nothing else, and
+// the fill lost its dark tint (a light, near-clear white now). The glass
+// look must survive the change, so these tests assert both halves: the
+// fill/border are still there, and the blur layers are down to zero in
+// the controls. (The modal sheet keeps a light sigma-3 blur — a transient
+// picker over static video — and the ambient glow is untouched.)
 
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
@@ -48,7 +51,7 @@ void main() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
   });
 
-  testWidgets('glass button, blur on: one BackdropFilter, glass fill, hairline', (tester) async {
+  testWidgets('glass button: no BackdropFilter, light fill, hairline', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -68,60 +71,38 @@ void main() {
     await tester.pump();
 
     const buttonKey = Key('glass_button');
-    expect(_backdropFiltersUnder(tester, buttonKey), 1, reason: 'a lone glass button still blurs behind itself');
+    expect(_backdropFiltersUnder(tester, buttonKey), 0, reason: 'a glass button carries no blur of its own');
+    expect(_backdropFiltersAbove(tester, buttonKey), 0, reason: 'nothing above it blurs either');
     expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill);
     expect(_buttonHasHairline(tester, buttonKey), isTrue);
   });
 
-  testWidgets('glass button, blur: false: no BackdropFilter, glass look kept', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: BetterPlayerControlButton(
-              key: const Key('glass_button_noblur'),
-              icon: Icons.play_arrow,
-              label: 'Play',
-              size: 56,
-              glass: true,
-              blur: false,
-              onPressed: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    const buttonKey = Key('glass_button_noblur');
-    expect(_backdropFiltersUnder(tester, buttonKey), 0, reason: 'the parent region does the blurring');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill, reason: 'fill must survive without the filter');
-    expect(_buttonHasHairline(tester, buttonKey), isTrue, reason: 'hairline must survive without the filter');
+  testWidgets('glass fill is light, not dark smoke', (tester) async {
+    // Beta104: the dark tint is gone (Aadil, Nov 26). The fill is a
+    // near-clear white — the video shows through almost untouched —
+    // not the old 0x9E1B1C1E dark charcoal at ~0.62 alpha.
+    expect(BetterPlayerColors.glassFill, const Color(0x29FFFFFF));
+    expect((BetterPlayerColors.glassFill.a * 255.0).round(), lessThan(64));
   });
 
-  testWidgets('shared region: three blur:false buttons, exactly one BackdropFilter', (tester) async {
+  testWidgets('three glass buttons in a row: no BackdropFilter anywhere between them', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
           child: Center(
-            child: BetterPlayerSharedGlassBlur(
-              key: const Key('shared_region'),
-              borderRadius: BorderRadius.circular(36),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < 3; i++)
-                    BetterPlayerControlButton(
-                      key: Key('region_button_$i'),
-                      icon: Icons.play_arrow,
-                      label: 'Button $i',
-                      size: 56,
-                      glass: true,
-                      blur: false,
-                      onPressed: () {},
-                    ),
-                ],
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  BetterPlayerControlButton(
+                    key: Key('row_button_$i'),
+                    icon: Icons.play_arrow,
+                    label: 'Button $i',
+                    size: 56,
+                    glass: true,
+                    onPressed: () {},
+                  ),
+              ],
             ),
           ),
         ),
@@ -129,20 +110,16 @@ void main() {
     );
     await tester.pump();
 
-    expect(
-      find.descendant(of: find.byKey(const Key('shared_region')), matching: find.byType(BackdropFilter)),
-      findsOneWidget,
-      reason: 'one shared blur for the whole row, not one per button',
-    );
+    expect(find.byType(BackdropFilter), findsNothing,
+        reason: 'no shared blur behind the row — that is what rendered as one huge pill');
     for (var i = 0; i < 3; i++) {
-      final key = Key('region_button_$i');
-      expect(_backdropFiltersUnder(tester, key), 0);
+      final key = Key('row_button_$i');
       expect(_buttonFill(tester, key), BetterPlayerColors.glassFill);
       expect(_buttonHasHairline(tester, key), isTrue);
     }
   });
 
-  testWidgets('player transport cluster: buttons blur-free, one shared filter above', (tester) async {
+  testWidgets('player transport cluster: three separate circles, no shared blur above', (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -175,12 +152,12 @@ void main() {
     }
     expect(
       _backdropFiltersAbove(tester, playPauseKey),
-      1,
-      reason: 'exactly one shared blur above the whole transport cluster',
+      0,
+      reason: 'no shared blur above the centre cluster — the beta100 one rendered as one huge pill',
     );
   });
 
-  testWidgets('player pill bar: pills blur-free, one shared filter above', (tester) async {
+  testWidgets('player pill bar: pills blur-free, no shared blur above', (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -212,8 +189,8 @@ void main() {
     }
     expect(
       _backdropFiltersAbove(tester, speedKey),
-      1,
-      reason: 'exactly one shared blur above the whole pill bar',
+      0,
+      reason: 'no shared blur above the pill bar — the beta100 one blurred the whole bar as one strip',
     );
   });
 }

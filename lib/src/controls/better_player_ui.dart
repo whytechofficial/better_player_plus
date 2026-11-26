@@ -21,9 +21,15 @@ abstract final class BetterPlayerColors {
   /// dynamic colour when Material 3 monochrome is on.
   static const Color gold = Color(0xFFC5A577);
 
-  /// A glass control at rest: the app's LiquidGlass fill, dark translucent
-  /// so the picture shows through faintly, blurred.
-  static const Color glassFill = Color(0x9E1B1C1E);
+  /// A glass control at rest: a light, near-clear fill — the picture
+  /// shows through it almost untouched. Beta104: the dark tint is gone
+  /// (Aadil, Nov 26 — the beta100 shared blur read as one huge pill
+  /// across the centre controls, and the blur itself cost frames on
+  /// the home screen too, on his phone and a friend's). The blur is
+  /// gone with it: no BackdropFilter anywhere in the player controls
+  /// (see [BetterPlayerControlButton]) — the fill, the hairline and
+  /// the top sheen are what still read as glass.
+  static const Color glassFill = Color(0x29FFFFFF);
 
   /// A control under the finger: near-white, with a black icon.
   static const Color pressed = Color(0xF2FFFFFF);
@@ -404,51 +410,30 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
 }
 
-/// The blur a glass player control applies to the picture behind it.
-/// Beta100 item 5: it was sigma 20, and every glass control carried its
-/// own BackdropFilter, so the centre cluster and the pill bar re-blurred
-/// their regions on every video frame while the controls were up — the
-/// frame drops Aadil saw. Aadil picked sigma 10 ("reduce the blur strength
-/// from 20 to like 10 or 9"): at 0 the buttons stop reading as glass (flat
-/// dark chips, white icons lost on bright scenes); at 10 the video behind
-/// stays softly visible — the clear-glass look — at roughly a quarter of
-/// sigma-20's blur cost. Deliberately NOT the app's sigma-8 light
-/// standard: player controls are the one place the stronger blur stays.
-const double _glassBlurSigma = 10.0;
-
-/// One shared blur behind a whole row of glass controls, instead of one
-/// BackdropFilter per button (beta100 item 5). The buttons inside pass
-/// `blur: false` to [BetterPlayerControlButton] and keep their translucent
-/// fill, hairline and sheen; the blur lives once, behind the row, clipped
-/// to the row's stadium shape. The region between buttons is blurred too —
-/// a rectangle behind the row — which reads the same as the per-button
-/// blurs once the fills sit on top of it. Phones that ask for less motion
-/// get no blur at all, the same rule the button uses on its own.
-class BetterPlayerSharedGlassBlur extends StatelessWidget {
-  const BetterPlayerSharedGlassBlur({required this.borderRadius, required this.child, super.key});
-
-  final BorderRadius borderRadius;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion) return child;
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: _glassBlurSigma, sigmaY: _glassBlurSigma),
-        child: child,
-      ),
-    );
-  }
-}
+/// Beta104: the shared blur is gone. Beta100 item 5 put one shared
+/// BackdropFilter behind each control region (sigma 10) so the centre
+/// cluster and the pill bar stopped re-blurring per button — but on
+/// device it rendered as one huge pill across the three centre controls
+/// (the gaps between the circles blurred too, so the stadium shape
+/// read as a single bar, not three circles), and any blur over moving
+/// video still costs frames. Aadil, Nov 26: remove the blur if possible
+/// — so there is no BackdropFilter anywhere in the player controls now:
+/// the buttons keep their translucent fill, hairline and top sheen and
+/// nothing else. The only blur left in the fork is the modal sheet's
+/// (sigma 3, transient picker, video static behind it) and the ambient
+/// glow's (untouched — not glass, not this bug).
 
 /// A control over the picture: a black-glass circle with a white icon, or
-/// with [glass] a liquid-glass circle — the blurred translucent fill,
+/// with [glass] a liquid-glass circle — the translucent fill,
 /// theme-primary hairline and top sheen the app's LiquidGlass uses — for
 /// the centre transport controls. With [showLabel] it is a pill naming
 /// itself beside the icon, as the labelled actions under the timeline are.
+///
+/// Beta104: there is no blur on a glass button any more — no
+/// BackdropFilter, here or shared behind a row. The beta100 shared blur
+/// rendered as one huge pill across the centre cluster, and any blur
+/// over moving video costs frames; the fill, hairline and sheen carry
+/// the glass look on their own now.
 ///
 /// The fill never follows the press: the old version drove the background
 /// off a `_pressed` bool fed by `InkResponse.onHighlightChanged`, which
@@ -468,7 +453,6 @@ class BetterPlayerControlButton extends StatelessWidget {
     this.selected = false,
     this.backgroundColor,
     this.glass = false,
-    this.blur = true,
     this.size = 44,
     this.iconSize = 22,
     this.showLabel = false,
@@ -490,12 +474,6 @@ class BetterPlayerControlButton extends StatelessWidget {
 
   /// A liquid-glass circle instead of the flat dark one.
   final bool glass;
-
-  /// Blur the picture behind this button itself. False when a parent
-  /// already blurs behind a whole row of controls — [BetterPlayerSharedGlassBlur] —
-  /// so the button keeps its fill, hairline and sheen but adds no second
-  /// BackdropFilter (beta100 item 5).
-  final bool blur;
 
   final double size;
   final double iconSize;
@@ -581,10 +559,12 @@ class BetterPlayerControlButton extends StatelessWidget {
       ),
     );
     if (glassFill) {
-      // The liquid-glass sheen along the top edge, over the fill, and the
-      // blur of the picture behind the circle. Phones that ask for less
-      // motion get the solid panel instead of the blur, the same rule the
-      // app's LiquidGlass uses.
+      // The liquid-glass sheen along the top edge, over the fill.
+      // Beta104: no blur behind the circle — the BackdropFilter is
+      // gone from the player controls entirely (the beta100 shared
+      // blur read as one huge pill, and blur over moving video costs
+      // frames). Phones that ask for less motion get the sheen off
+      // too, the same rule the app's LiquidGlass uses.
       final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
       button = Stack(
         children: [
@@ -598,15 +578,6 @@ class BetterPlayerControlButton extends StatelessWidget {
               child: _GlassSheen(borderRadius: radius),
             ),
         ],
-      );
-      button = ClipRRect(
-        borderRadius: radius,
-        child: reduceMotion || !blur
-            ? button
-            : BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: _glassBlurSigma, sigmaY: _glassBlurSigma),
-                child: button,
-              ),
       );
     }
     if (!enabled) button = Opacity(opacity: .4, child: button);
@@ -702,11 +673,11 @@ class BetterPlayerLiveBadge extends StatelessWidget {
 
 /// A glass panel rising from the bottom, for everything the player opens:
 /// a title, a close button and whatever list it holds. The liquid-glass
-/// look the app's sheets use — dark translucent fill blurring the picture
-/// behind it, theme-primary hairline, glossy top edge — restated here, since the
-/// package cannot import the app's LiquidGlass; the values are kept
-/// identical. A dark panel whatever the app's theme, as the panels it
-/// opens always sit over the video.
+/// look the app's sheets use — dark translucent fill lightly blurring the
+/// picture behind it (beta104: sigma 3, was 20), theme-primary hairline,
+/// glossy top edge — restated here, since the package cannot import the
+/// app's LiquidGlass; the values are kept identical. A dark panel whatever
+/// the app's theme, as the panels it opens always sit over the video.
 class BetterPlayerModalSheet extends StatelessWidget {
   const BetterPlayerModalSheet({required this.title, required this.child, this.subtitle, this.closeLabel, super.key});
 
@@ -774,7 +745,12 @@ class BetterPlayerModalSheet extends StatelessWidget {
       child: reduceMotion
           ? panel
           : BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              // Beta104: was sigma 20 — the sheet is a transient picker
+              // (video static behind it), so the blur stays, but much
+              // lighter: 3, the app's new light standard. The sheet's
+              // dark fill stays dark (a modal list over video needs the
+              // contrast); it is a panel, not a pill.
+              filter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
               child: panel,
             ),
     );

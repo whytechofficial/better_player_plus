@@ -403,25 +403,25 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
     final skips = _configuration.enableSkips && !_live;
     final backSeconds = _configuration.backwardSkipTimeInMilliseconds ~/ 1000;
     final forwardSeconds = _configuration.forwardSkipTimeInMilliseconds ~/ 1000;
-    // Transport reads left to right in every language. Beta100 item 5:
-    // one shared blur behind the whole cluster, not one per button — the
-    // three circles re-blurred their regions on every video frame.
-    return BetterPlayerSharedGlassBlur(
-      borderRadius: BorderRadius.circular(playSize / 2),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (skips) ...[
-              BetterPlayerControlButton(
-                key: const Key('better_player_material_controls_skip_back_button'),
-                icon: _configuration.skipBackIcon,
-                label: strings.seekBackBy(backSeconds),
-                size: skipSize,
-                glass: true,
-                blur: false,
-                onPressed: canSeek ? skipBack : null,
+    // Transport reads left to right in every language. Beta104: no blur
+    // behind the cluster at all — the beta100 shared blur rendered as
+    // one huge pill across the three circles (the gaps blurred too), and
+    // any blur over moving video costs frames. Three separate circles
+    // now, each with its translucent fill, hairline and sheen, nothing
+    // behind them.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (skips) ...[
+            BetterPlayerControlButton(
+              key: const Key('better_player_material_controls_skip_back_button'),
+              icon: _configuration.skipBackIcon,
+              label: strings.seekBackBy(backSeconds),
+              size: skipSize,
+              glass: true,
+              onPressed: canSeek ? skipBack : null,
               glyphBuilder: (color) =>
                   BetterPlayerSkipGlyph(forward: false, seconds: backSeconds, color: color, size: skipSize * .54),
             ),
@@ -446,7 +446,6 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
                   size: playSize,
                   iconSize: playSize * .46,
                   glass: true,
-                  blur: false,
                   onPressed: _onPlayPause,
                 ),
                 if (loading) IgnorePointer(child: _loadingIndicator(playSize + 8)),
@@ -460,14 +459,12 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
               label: strings.seekForwardBy(forwardSeconds),
               size: skipSize,
               glass: true,
-              blur: false,
               onPressed: canSeek ? skipForward : null,
               glyphBuilder: (color) =>
                   BetterPlayerSkipGlyph(forward: true, seconds: forwardSeconds, color: color, size: skipSize * .54),
             ),
           ],
         ],
-      ),
       ),
     );
   }
@@ -681,32 +678,30 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
           painter.dispose();
         }
         final labelled = needed <= constraints.maxWidth;
-        // Beta100 item 5: one shared blur behind the whole pill bar, not
-        // one per pill — the row re-blurred on every video frame.
-        return BetterPlayerSharedGlassBlur(
-          borderRadius: BorderRadius.circular(22),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (final action in actions)
-                BetterPlayerControlButton(
-                  key: action.key,
-                  icon: action.icon,
-                  label: action.label,
-                  showLabel: labelled,
-                  labelStyle: labelStyle,
-                  size: 44,
-                  // Beta89 item 21: the labelled actions under the timeline
-                  // get glass pills too, like the transport buttons.
-                  glass: true,
-                  blur: false,
-                  onPressed: () {
-                    cancelAndRestartTimer();
-                    action.onPressed();
-                  },
-                ),
-            ],
-          ),
+        // Beta104: no shared blur behind the pill bar — the beta100 one
+        // blurred the whole bar as a single strip over the video, and
+        // any blur over moving video costs frames. The pills keep their
+        // translucent fill, hairline and sheen, nothing behind them.
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final action in actions)
+              BetterPlayerControlButton(
+                key: action.key,
+                icon: action.icon,
+                label: action.label,
+                showLabel: labelled,
+                labelStyle: labelStyle,
+                size: 44,
+                // Beta89 item 21: the labelled actions under the timeline
+                // get glass pills too, like the transport buttons.
+                glass: true,
+                onPressed: () {
+                  cancelAndRestartTimer();
+                  action.onPressed();
+                },
+              ),
+          ],
         );
       },
     );
