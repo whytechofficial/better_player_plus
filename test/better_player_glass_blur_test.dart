@@ -1,15 +1,19 @@
-// Beta104: the beta100 shared blur is gone. It rendered as one huge pill
-// across the three centre controls (the gaps between the circles blurred
-// too, so the stadium shape read as a single bar, not three circles),
-// and any blur over moving video costs frames — the home screen dropped
-// frames too, on Aadil's phone and a friend's. So there is no
-// BackdropFilter anywhere in the player controls now: the buttons keep
-// their translucent fill, hairline and top sheen and nothing else, and
-// the fill lost its dark tint (a light, near-clear white now). The glass
-// look must survive the change, so these tests assert both halves: the
-// fill/border are still there, and the blur layers are down to zero in
-// the controls. (The modal sheet keeps a light sigma-3 blur — a transient
-// picker over static video — and the ambient glow is untouched.)
+// Beta107 item 4(e) (Aadil, Nov 26, "make that square into a circle
+// on that circled areas, and turn that square into a pill on the pill
+// areas"): the blur is BACK in the player controls, but SHAPE-MATCHED.
+// Beta104 deleted every filter (the beta100 shared blur read as one
+// huge pill across the centre cluster and a wide strip behind the pill
+// bar); the rectangles he still saw in his screenshots are that shared
+// blur's shape. Each glass button now carries ONE BackdropFilter of its
+// own, clipped to the button's own shape — a circle behind a round
+// control, a pill behind a labelled pill control — never a rectangle,
+// never a shared strip behind a row. (The modal sheet keeps its light
+// sigma-3 blur — a transient picker over static video — and the ambient
+// glow is untouched.)
+//
+// These tests assert both halves: every glass button has exactly one
+// filter, clipped to its own stadium radius, and no filter sits above
+// a button or a row (no shared blur anywhere).
 
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
@@ -36,22 +40,52 @@ bool _buttonHasHairline(WidgetTester tester, Key key) {
   return (container.decoration as BoxDecoration?)?.border != null;
 }
 
-int _backdropFiltersUnder(WidgetTester tester, Key key) => find
-    .descendant(of: find.byKey(key), matching: find.byType(BackdropFilter))
-    .evaluate()
-    .length;
+/// The BackdropFilters under a button: exactly one, shape-matched.
+List<BackdropFilter> _filtersUnder(WidgetTester tester, Key key) =>
+    tester.widgetList<BackdropFilter>(
+      find.descendant(of: find.byKey(key), matching: find.byType(BackdropFilter)),
+    ).toList();
 
-int _backdropFiltersAbove(WidgetTester tester, Key key) => find
+int _filtersAbove(WidgetTester tester, Key key) => find
     .ancestor(of: find.byKey(key), matching: find.byType(BackdropFilter))
     .evaluate()
     .length;
+
+/// A filter is shape-matched when it sits inside a ClipRRect whose
+/// radius is half the button's own height — a circle for an icon-only
+/// button (height == width), a stadium pill for a labelled one (wider
+/// than tall). A filter with no ClipRRect ancestor, or a radius that
+/// does not match the button, would blur a rectangle behind the control.
+void _expectShapeMatchedBlur(WidgetTester tester, Key key) {
+  final filters = _filtersUnder(tester, key);
+  expect(filters, hasLength(1), reason: '$key carries exactly one blur');
+  // The blur clip is the FIRST ClipRRect above the filter (the
+  // filter's own parent); anything further up is the player's own
+  // clipping, not this blur's shape.
+  final clips = tester.widgetList<ClipRRect>(
+    find.ancestor(
+      of: find.byWidget(filters.single),
+      matching: find.byType(ClipRRect),
+    ),
+  );
+  expect(clips, isNotEmpty,
+      reason: '$key blur is clipped to the control shape, never a rectangle');
+  final clipRRect = clips.first;
+  final height = tester.getSize(find.byKey(key)).height;
+  expect(
+    clipRRect.borderRadius,
+    BorderRadius.circular(height / 2),
+    reason: '$key blur radius is half the control height (circle or pill)',
+  );
+}
 
 void main() {
   setUpAll(() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
   });
 
-  testWidgets('glass button: no BackdropFilter, light fill, hairline', (tester) async {
+  testWidgets('glass button: one shape-matched blur, light fill, hairline',
+      (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -71,8 +105,9 @@ void main() {
     await tester.pump();
 
     const buttonKey = Key('glass_button');
-    expect(_backdropFiltersUnder(tester, buttonKey), 0, reason: 'a glass button carries no blur of its own');
-    expect(_backdropFiltersAbove(tester, buttonKey), 0, reason: 'nothing above it blurs either');
+    _expectShapeMatchedBlur(tester, buttonKey);
+    expect(_filtersAbove(tester, buttonKey), 0,
+        reason: 'nothing above it blurs either — no shared strip');
     expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill);
     expect(_buttonHasHairline(tester, buttonKey), isTrue);
   });
@@ -85,7 +120,38 @@ void main() {
     expect((BetterPlayerColors.glassFill.a * 255.0).round(), lessThan(64));
   });
 
-  testWidgets('three glass buttons in a row: no BackdropFilter anywhere between them', (tester) async {
+  testWidgets('labelled glass button: the blur is a pill, not a rectangle',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: BetterPlayerControlButton(
+              key: const Key('pill_button'),
+              icon: Icons.speed,
+              label: 'Speed',
+              size: 44,
+              glass: true,
+              showLabel: true,
+              onPressed: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    const buttonKey = Key('pill_button');
+    // A labelled button is wider than tall: the clip is a stadium.
+    final size = tester.getSize(find.byKey(buttonKey));
+    expect(size.width, greaterThan(size.height));
+    _expectShapeMatchedBlur(tester, buttonKey);
+    expect(_filtersAbove(tester, buttonKey), 0);
+    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill);
+  });
+
+  testWidgets('three glass buttons in a row: one clipped blur each, none shared',
+      (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -110,16 +176,20 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(BackdropFilter), findsNothing,
-        reason: 'no shared blur behind the row — that is what rendered as one huge pill');
+    // Three buttons, three filters — one per button, none shared
+    // behind the row (that is what rendered as one huge pill).
+    expect(find.byType(BackdropFilter), findsNWidgets(3));
     for (var i = 0; i < 3; i++) {
       final key = Key('row_button_$i');
+      _expectShapeMatchedBlur(tester, key);
+      expect(_filtersAbove(tester, key), 0);
       expect(_buttonFill(tester, key), BetterPlayerColors.glassFill);
       expect(_buttonHasHairline(tester, key), isTrue);
     }
   });
 
-  testWidgets('player transport cluster: three separate circles, no shared blur above', (tester) async {
+  testWidgets('player transport cluster: three separate circles, each blurred',
+      (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -147,17 +217,18 @@ void main() {
     const skipForwardKey = Key('better_player_material_controls_skip_forward_button');
     for (final key in [playPauseKey, skipBackKey, skipForwardKey]) {
       expect(find.byKey(key), findsOneWidget);
-      expect(_backdropFiltersUnder(tester, key), 0, reason: '$key must not carry its own blur');
+      _expectShapeMatchedBlur(tester, key);
       expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key must stay glass');
     }
     expect(
-      _backdropFiltersAbove(tester, playPauseKey),
+      _filtersAbove(tester, playPauseKey),
       0,
       reason: 'no shared blur above the centre cluster — the beta100 one rendered as one huge pill',
     );
   });
 
-  testWidgets('player pill bar: pills blur-free, no shared blur above', (tester) async {
+  testWidgets('player pill bar: each pill blurred to its own shape',
+      (tester) async {
     tester.view.physicalSize = const Size(1200, 675);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -184,11 +255,11 @@ void main() {
     const lockKey = Key('better_player_lock_button');
     for (final key in [speedKey, lockKey]) {
       expect(find.byKey(key), findsOneWidget);
-      expect(_backdropFiltersUnder(tester, key), 0, reason: '$key must not carry its own blur');
+      _expectShapeMatchedBlur(tester, key);
       expect(_buttonFill(tester, key), BetterPlayerColors.glassFill, reason: '$key must stay glass');
     }
     expect(
-      _backdropFiltersAbove(tester, speedKey),
+      _filtersAbove(tester, speedKey),
       0,
       reason: 'no shared blur above the pill bar — the beta100 one blurred the whole bar as one strip',
     );

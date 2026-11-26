@@ -410,18 +410,15 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
 }
 
-/// Beta104: the shared blur is gone. Beta100 item 5 put one shared
-/// BackdropFilter behind each control region (sigma 10) so the centre
-/// cluster and the pill bar stopped re-blurring per button — but on
-/// device it rendered as one huge pill across the three centre controls
-/// (the gaps between the circles blurred too, so the stadium shape
-/// read as a single bar, not three circles), and any blur over moving
-/// video still costs frames. Aadil, Nov 26: remove the blur if possible
-/// — so there is no BackdropFilter anywhere in the player controls now:
-/// the buttons keep their translucent fill, hairline and top sheen and
-/// nothing else. The only blur left in the fork is the modal sheet's
-/// (sigma 3, transient picker, video static behind it) and the ambient
-/// glow's (untouched — not glass, not this bug).
+/// Beta107 item 4(e) revises beta104: the blur is back in the player
+/// controls, but SHAPE-MATCHED (see [BetterPlayerControlButton]) — one
+/// BackdropFilter per glass button, clipped to the button's own circle
+/// or pill, never a shared rectangle behind a row. The beta100 shared
+/// blur rendered as one huge pill across the three centre controls,
+/// and beta104 deleted every filter for it; Aadil, Nov 26, wants the
+/// blur shaped, not gone. The only other blur in the fork is the modal
+/// sheet's (sigma 3, transient picker, video static behind it) and the
+/// ambient glow's (untouched — not glass, not this bug).
 
 /// A control over the picture: a black-glass circle with a white icon, or
 /// with [glass] a liquid-glass circle — the translucent fill,
@@ -429,11 +426,22 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
 /// the centre transport controls. With [showLabel] it is a pill naming
 /// itself beside the icon, as the labelled actions under the timeline are.
 ///
-/// Beta104: there is no blur on a glass button any more — no
-/// BackdropFilter, here or shared behind a row. The beta100 shared blur
-/// rendered as one huge pill across the centre cluster, and any blur
-/// over moving video costs frames; the fill, hairline and sheen carry
-/// the glass look on their own now.
+/// Beta107 item 4(e) (Aadil, Nov 26, "make that square into a circle
+/// on that circled areas, and turn that square into a pill on the pill
+/// areas"): the blur is back, SHAPE-MATCHED — a circle of blur behind
+/// each round control, a pill of blur behind each pill control, never
+/// a rectangle or square. One [BackdropFilter] per glass button,
+/// clipped to the button's own shape ([ClipRRect] with the button's
+/// stadium radius: a circle for an icon-only button, a stadium pill
+/// for an icon + label one), so the blurred area is exactly the
+/// control and nothing around it. The beta100 shared blur read as one
+/// huge pill across the centre cluster (the gaps blurred too); the
+/// per-button clip is what keeps the three circles three circles.
+/// Sigma 10, the beta100 value he saw. The blur is off under reduced
+/// motion, like the sheen, and an active (selected) button keeps its
+/// opaque white fill with no blur under it. The seek bar carries no
+/// blur: a stadium clip around a full-width bar would still read as
+/// a wide rectangle, which is what he asked to lose.
 ///
 /// The fill never follows the press: the old version drove the background
 /// off a `_pressed` bool fed by `InkResponse.onHighlightChanged`, which
@@ -483,6 +491,11 @@ class BetterPlayerControlButton extends StatelessWidget {
   /// Draws the icon in the colour it is given, for a glyph an [IconData]
   /// can't carry (the seconds inside a skip arrow).
   final Widget Function(Color color)? glyphBuilder;
+
+  /// Beta107 item 4(e): the shape-matched blur's strength — the beta100
+  /// shared blur's value, the one he saw. The clip keeps the blurred
+  /// area minimal (only within the control's own shape) for performance.
+  static const double _glassBlurSigma = 10;
 
   @override
   Widget build(BuildContext context) {
@@ -559,15 +572,31 @@ class BetterPlayerControlButton extends StatelessWidget {
       ),
     );
     if (glassFill) {
-      // The liquid-glass sheen along the top edge, over the fill.
-      // Beta104: no blur behind the circle — the BackdropFilter is
-      // gone from the player controls entirely (the beta100 shared
-      // blur read as one huge pill, and blur over moving video costs
-      // frames). Phones that ask for less motion get the sheen off
-      // too, the same rule the app's LiquidGlass uses.
+      // Beta107 item 4(e): the shape-matched blur. One BackdropFilter
+      // behind this button only, clipped to the button's own shape —
+      // the stadium radius is a circle for an icon-only button and a
+      // pill for a labelled one — so the blurred area is exactly the
+      // control, never a rectangle or a shared strip behind a row.
+      // The filter sits UNDER the fill (the fill tints the blurred
+      // backdrop), and the sheen stays on top. Off under reduced
+      // motion, like the sheen: the filter still samples the backdrop
+      // on every video frame while the overlay is up.
       final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
       button = Stack(
         children: [
+          if (!reduceMotion)
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: radius,
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(
+                    sigmaX: _glassBlurSigma,
+                    sigmaY: _glassBlurSigma,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
           button,
           if (!reduceMotion)
             Positioned(
