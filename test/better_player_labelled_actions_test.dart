@@ -28,6 +28,19 @@
 // renders with, so the decision it makes is the device's decision.
 // The chrome test measures the pill against a TextPainter directly,
 // so it needs no scaling.
+//
+// Beta111 item 4 (Aadil, Nov 27): the gate was all-or-nothing at
+// 14sp, and the fullscreen episode row flipped to circles on his
+// phone even though the pills were only a few dp over — the beta108
+// maths assumed Roboto Bold 14, but the app renders the labels in
+// FigtreeSB (measured: 396.2dp for the seven labels, ~11dp over
+// Roboto), and any text scale above ~1.2 pushes the row over too.
+// The gate now steps the label size down (14 → 13 → 12) and takes
+// the largest size that fits, so the row stays labelled pills;
+// circles remain the last resort for truly narrow screens. The
+// 790dp test below pins the step-down: at the clamped 0.5 scale the
+// row wants 777dp at 14sp against 742dp available, 748dp at 13sp,
+// 720dp at 12sp — so it lands on 12sp pills, not circles.
 
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
@@ -114,6 +127,39 @@ void main() {
         isFalse,
         reason: '$key stays an icon-only circle',
       );
+    }
+  });
+
+  testWidgets('tight row: the labels step down instead of going circles', (tester) async {
+    // A 790dp landscape screen: the row has 742dp after the bar's
+    // 24dp side padding. At the clamped 0.5 scale the seven labels
+    // want 777dp at 14sp and 748dp at 13sp — both over — and 720dp at
+    // 12sp, so the gate lands on 12sp pills instead of circles.
+    tester.view.physicalSize = const Size(790, 500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final mockController = await _episodeController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery.withClampedTextScaling(
+          minScaleFactor: 0.5,
+          maxScaleFactor: 0.5,
+          child: BetterPlayer(controller: mockController),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    const labels = ['Speed (1x)', 'Lock', 'Switch Provider', 'Episodes', 'Subtitles', 'Quality', 'Next'];
+    for (final label in labels) {
+      final button = _actionButton(tester, label);
+      expect(button.showLabel, isTrue, reason: '$label stays a labelled pill, stepped down, not a circle');
+      expect(button.labelStyle?.fontSize, 12, reason: '$label renders at the stepped-down 12sp');
+      expect(find.text(label), findsOneWidget, reason: '$label is written on its pill');
+      final size = tester.getSize(find.byWidget(button));
+      expect(size.width, greaterThan(size.height), reason: '$label pill is wider than tall');
     }
   });
 
