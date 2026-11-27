@@ -105,6 +105,58 @@ private const val SKIP_RECOVERED_MS = 2_000L
 private const val DECODER_RECOVERY_WINDOW_MS = 30_000L
 private const val MAX_DECODER_RECOVERIES = 2
 
+// Beta116 (Kaveri): builds the DRM session manager for a source, or null
+// when the source carries no DRM. Kept as a top-level function (instead of
+// inline in setDataSource) so the ClearKey branch is testable: before this
+// change the ClearKey branch built the manager and discarded it without
+// assigning it, so ExoPlayer ran with no DRM session manager at all and
+// every CENC track read FORMAT_UNSUPPORTED_DRM (support=2). Returning the
+// manager here makes the assignment in setDataSource total — a source with
+// no DRM gets null instead of inheriting the previous source's manager
+// (the old code also left the field untouched when a Widevine license URL
+// had no resolvable UUID).
+internal fun buildDrmSessionManager(
+    licenseUrl: String?,
+    drmHeaders: Map<String, String>?,
+    clearKey: String?,
+): DrmSessionManager? {
+    if (!licenseUrl.isNullOrEmpty()) {
+        val httpMediaDrmCallback =
+            HttpMediaDrmCallback(licenseUrl, DefaultHttpDataSource.Factory())
+        if (drmHeaders != null) {
+            for ((drmKey, drmValue) in drmHeaders) {
+                httpMediaDrmCallback.setKeyRequestProperty(drmKey, drmValue)
+            }
+        }
+        val drmSchemeUuid = Util.getDrmUuid("widevine")
+        if (drmSchemeUuid != null) {
+            return DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(
+                    drmSchemeUuid
+                ) { uuid: UUID? ->
+                    try {
+                        val mediaDrm = FrameworkMediaDrm.newInstance(uuid!!)
+                        // Force L3.
+                        mediaDrm.setPropertyString("securityLevel", "L3")
+                        return@setUuidAndExoMediaDrmProvider mediaDrm
+                    } catch (_: UnsupportedDrmException) {
+                        return@setUuidAndExoMediaDrmProvider DummyExoMediaDrm()
+                    }
+                }
+                .setMultiSession(false)
+                .build(httpMediaDrmCallback)
+        }
+        return null
+    } else if (!clearKey.isNullOrEmpty()) {
+        return DefaultDrmSessionManager.Builder()
+            .setUuidAndExoMediaDrmProvider(
+                C.CLEARKEY_UUID,
+                FrameworkMediaDrm.DEFAULT_PROVIDER
+            ).build(LocalMediaDrmCallback(clearKey.toByteArray()))
+    }
+    return null
+}
+
 @UnstableApi
 internal class BetterPlayer(
     context: Context,
@@ -265,40 +317,15 @@ internal class BetterPlayer(
         val uri = dataSource?.toUri()
         var dataSourceFactory: DataSource.Factory?
         val userAgent = getUserAgent(headers)
-        if (!licenseUrl.isNullOrEmpty()) {
-            val httpMediaDrmCallback =
-                HttpMediaDrmCallback(licenseUrl, DefaultHttpDataSource.Factory())
-            if (drmHeaders != null) {
-                for ((drmKey, drmValue) in drmHeaders) {
-                    httpMediaDrmCallback.setKeyRequestProperty(drmKey, drmValue)
-                }
-            }
-            val drmSchemeUuid = Util.getDrmUuid("widevine")
-            if (drmSchemeUuid != null) {
-                drmSessionManager = DefaultDrmSessionManager.Builder()
-                    .setUuidAndExoMediaDrmProvider(
-                        drmSchemeUuid
-                    ) { uuid: UUID? ->
-                        try {
-                            val mediaDrm = FrameworkMediaDrm.newInstance(uuid!!)
-                            // Force L3.
-                            mediaDrm.setPropertyString("securityLevel", "L3")
-                            return@setUuidAndExoMediaDrmProvider mediaDrm
-                        } catch (_: UnsupportedDrmException) {
-                            return@setUuidAndExoMediaDrmProvider DummyExoMediaDrm()
-                        }
-                    }
-                    .setMultiSession(false)
-                    .build(httpMediaDrmCallback)
-            }
-        } else if (!clearKey.isNullOrEmpty()) {
-            DefaultDrmSessionManager.Builder()
-                .setUuidAndExoMediaDrmProvider(
-                    C.CLEARKEY_UUID,
-                    FrameworkMediaDrm.DEFAULT_PROVIDER
-                ).build(LocalMediaDrmCallback(clearKey.toByteArray()))
-        } else {
-            drmSessionManager = null
+        drmSessionManager = buildDrmSessionManager(licenseUrl, drmHeaders, clearKey)
+        // Beta116 (Kaveri): log which DRM manager, if any, is attached, so
+        // the next log proves the fix in one grep instead of by absence.
+        // The ClearKey branch used to build the manager and throw it away
+        // without assigning it, so every CENC track read
+        // FORMAT_UNSUPPORTED_DRM and nothing was ever selected.
+        if (drmSessionManager != null) {
+            val scheme = if (!clearKey.isNullOrEmpty()) "ClearKey" else "Widevine"
+            Log.i(TAG, "FliXtended DRM: $scheme session manager attached")
         }
         if (isHTTP(uri)) {
             dataSourceFactory = getDataSourceFactory(userAgent, headers)

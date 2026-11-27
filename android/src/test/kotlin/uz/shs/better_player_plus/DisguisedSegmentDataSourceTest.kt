@@ -175,17 +175,29 @@ class DisguisedSegmentDataSourceTest {
 
     /** Simulates HBO Family's server: Range resumes are answered with a
      * 200 the client cannot skip, so any open at position != 0 fails. */
-    private class RangeBrokenSource(bytes: ByteArray) : DataSource by ByteArrayDataSource(bytes) {
+    // Beta116: `super.open(...)` cannot be called on a `by`-delegated
+    // interface (no superclass implements it — "Abstract member cannot be
+    // accessed directly" under Kotlin 2.x, which blocked the whole test
+    // source set from compiling). The delegate is named so open() can
+    // forward to the same single backing source.
+    private class RangeBrokenSource(
+        private val backing: ByteArrayDataSource,
+    ) : DataSource by backing {
+        constructor(bytes: ByteArray) : this(ByteArrayDataSource(bytes))
+
         override fun open(dataSpec: DataSpec): Long {
             if (dataSpec.position != 0L) throw java.io.IOException("server ignored Range")
-            return super.open(dataSpec)
+            return backing.open(dataSpec)
         }
     }
 
     private class FlakySource(
-        bytes: ByteArray,
+        private val backing: ByteArrayDataSource,
         private val failFirst: Boolean,
-    ) : DataSource by ByteArrayDataSource(bytes) {
+    ) : DataSource by backing {
+        constructor(bytes: ByteArray, failFirst: Boolean) :
+            this(ByteArrayDataSource(bytes), failFirst)
+
         private var opened = false
 
         override fun open(dataSpec: DataSpec): Long {
@@ -193,7 +205,7 @@ class DisguisedSegmentDataSourceTest {
                 opened = true
                 throw java.io.IOException("transient open failure")
             }
-            return super.open(dataSpec)
+            return backing.open(dataSpec)
         }
     }
 
