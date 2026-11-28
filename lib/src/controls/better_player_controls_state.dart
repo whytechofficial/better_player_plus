@@ -397,7 +397,6 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
     final tracks = controller.betterPlayerAsmsTracks;
     final sourceSelected = controller.betterPlayerResolutionName?.trim().isNotEmpty == true;
     final autoActive = _autoQualityActive;
-    final hasAutoTrack = tracks.any(_isAutomaticTrack);
 
     final streamItems = <Widget>[];
     for (var index = 0; index < tracks.length; index++) {
@@ -406,7 +405,6 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
       // A provider "Auto" source already stands for adaptive playback, so the
       // stream's own Auto row would be a second, identical choice.
       if (automatic && _providerAutoActive) continue;
-      if (!automatic && autoActive && hasAutoTrack) continue;
       final detectedHeight = BetterPlayerUtils.detectedVideoHeight(controller.videoPlayerController?.value.size);
       final label = automatic
           ? controller.translations.qualityAuto

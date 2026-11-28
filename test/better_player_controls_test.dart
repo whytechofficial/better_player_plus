@@ -97,6 +97,44 @@ void main() {
     expect(find.text('1080p · ShowBox 2'), findsNothing);
   });
 
+  testWidgets('quality menu lists manual tracks while Auto is active',
+      (WidgetTester tester) async {
+    // Beta128 (Kaveri): the SonyLIV HLS master carries 240p-1080p, and
+    // LivXow lists them all — but our phone sheet showed only Auto,
+    // because the sheet skipped every manual track while Auto was
+    // active. The tracks are parsed (the Auto row proves it); the sheet
+    // must list them so a tap can lock one with setTrack.
+    final videoController = MockVideoPlayerController();
+    mockController = BetterPlayerMockController(
+      const BetterPlayerConfiguration(
+        controlsConfiguration:
+            BetterPlayerControlsConfiguration(showQualitiesButton: true),
+      ),
+    );
+    mockController.videoPlayerController = videoController;
+    await mockController.setupDataSource(
+      BetterPlayerDataSource.network('https://example.com/live.mp4'),
+    );
+    mockController.betterPlayerAsmsTracks.addAll([
+      BetterPlayerAsmsTrack.defaultTrack(),
+      const BetterPlayerAsmsTrack('', 1280, 720, 1500000, 30, '', ''),
+      const BetterPlayerAsmsTrack('', 1920, 1080, 4200000, 30, '', ''),
+    ]);
+    videoController.value = VideoPlayerValue(
+        duration: const Duration(minutes: 2), isPlaying: true);
+
+    await tester.pumpWidget(_wrapWidget(BetterPlayer(controller: mockController)));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const Key('better_player_quality_button')));
+    // The surface's double-tap recognizer holds the tap for a beat.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Auto'), findsWidgets);
+    expect(find.text('720p'), findsOneWidget);
+    expect(find.text('1080p'), findsOneWidget);
+  });
+
   testWidgets('buffering controls can seek and pause without tapping the overlay', (WidgetTester tester) async {
     final videoController = MockVideoPlayerController();
     mockController.videoPlayerController = videoController;
