@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:better_player_plus/src/asms/better_player_asms_data_holder.dart';
 import 'package:better_player_plus/src/core/better_player_utils.dart';
+import 'package:better_player_plus/src/dash/better_player_dash_utils.dart';
 import 'package:better_player_plus/src/hls/better_player_hls_utils.dart';
 
 ///Base helper class for ASMS parsing.
@@ -23,9 +24,18 @@ class BetterPlayerAsmsUtils {
   ///Check if given url is DASH-type data source.
   static bool isDataSourceDash(String url) => url.contains(_dashExtension);
 
-  ///Parse playlist based on type of stream.
-  static Future<BetterPlayerAsmsDataHolder> parse(String data, String masterPlaylistUrl) async =>
-      BetterPlayerHlsUtils.parse(data, masterPlaylistUrl);
+  ///Parse playlist based on type of stream. A DASH manifest is XML, not
+  ///an HLS playlist: sending it through the HLS parser yields no tracks
+  ///at all, so the Quality sheet comes up empty on DASH streams (Kaveri's
+  ///FHD servers are DASH, while its HD ones are HLS — which is why the
+  ///same fix worked on one server and not the other). Route by the
+  ///manifest URL, the same way [isDataSourceDash] classifies it.
+  static Future<BetterPlayerAsmsDataHolder> parse(String data, String masterPlaylistUrl) async {
+    if (isDataSourceDash(masterPlaylistUrl)) {
+      return BetterPlayerDashUtils.parse(data, masterPlaylistUrl);
+    }
+    return BetterPlayerHlsUtils.parse(data, masterPlaylistUrl);
+  }
 
   ///Request data from given uri along with headers. May return null if resource
   ///is not available or on error.

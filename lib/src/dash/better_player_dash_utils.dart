@@ -33,7 +33,32 @@ class BetterPlayerDashUtils {
     } catch (exception) {
       BetterPlayerUtils.log("Exception on dash parse: $exception");
     }
+    // Like the HLS parser, the list starts with the automatic track so
+    // the Quality sheet can offer Auto alongside the manual renditions.
+    if (tracks.isNotEmpty) {
+      tracks.insert(0, BetterPlayerAsmsTrack.defaultTrack());
+    }
     return BetterPlayerAsmsDataHolder(tracks: tracks, audios: audios, subtitles: subtitles);
+  }
+
+  /// Parses a DASH numeric attribute. Width, height and bandwidth are
+  /// plain integers, but frameRate is often a fraction ("30000/1001").
+  /// One odd value must not kill the whole manifest — a single bad
+  /// Representation used to throw inside [int.parse] and the catch above
+  /// dropped every track, leaving the Quality sheet empty.
+  static int _parseInt(String? value) {
+    if (value == null) return 0;
+    final direct = int.tryParse(value);
+    if (direct != null) return direct;
+    final parts = value.split('/');
+    if (parts.length == 2) {
+      final numerator = double.tryParse(parts[0]);
+      final denominator = double.tryParse(parts[1]);
+      if (numerator != null && denominator != null && denominator != 0) {
+        return (numerator / denominator).round();
+      }
+    }
+    return 0;
   }
 
   static List<BetterPlayerAsmsTrack> parseVideo(XmlElement node) {
@@ -43,10 +68,10 @@ class BetterPlayerDashUtils {
 
     representations.forEach((representation) {
       final String? id = representation.getAttribute('id');
-      final int width = int.parse(representation.getAttribute('width') ?? '0');
-      final int height = int.parse(representation.getAttribute('height') ?? '0');
-      final int bitrate = int.parse(representation.getAttribute('bandwidth') ?? '0');
-      final int frameRate = int.parse(representation.getAttribute('frameRate') ?? '0');
+      final int width = _parseInt(representation.getAttribute('width'));
+      final int height = _parseInt(representation.getAttribute('height'));
+      final int bitrate = _parseInt(representation.getAttribute('bandwidth'));
+      final int frameRate = _parseInt(representation.getAttribute('frameRate'));
       final String? codecs = representation.getAttribute('codecs');
       final String? mimeType = MimeTypes.getMediaMimeType(codecs ?? '');
       tracks.add(BetterPlayerAsmsTrack(id, width, height, bitrate, frameRate, codecs, mimeType));
