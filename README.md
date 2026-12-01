@@ -65,7 +65,7 @@ Add the dependency to your `pubspec.yaml`:
 dependencies:
   better_player_plus:
     git:
-      url: https://github.com/BeamlakAschalew/flixquest-betterplayer.git
+      url: https://github.com/whytechofficial/better_player_plus.git
 ```
 
 ### Via Local Path:
