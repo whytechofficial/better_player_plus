@@ -345,8 +345,7 @@ void main() {
     expect(const BetterPlayerConfiguration().enableAmbientGlow, isFalse);
   });
 
-  testWidgets('gesture pill: the app glass pill, not the stock black pill',
-      (tester) async {
+  testWidgets('gesture pill: the app glass pill, not the stock black pill', (tester) async {
     // Beta110 item 6: the volume/brightness feedback pill (and the
     // seek/hold-speed pill — the same widget) was the one player
     // control still on its own stock style: black at 65% with no
@@ -357,25 +356,15 @@ void main() {
     const gold = Color(0xFFD89838);
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData(
-          colorScheme: const ColorScheme.dark(primary: gold),
-        ),
+        theme: ThemeData(colorScheme: const ColorScheme.dark(primary: gold)),
         home: const Material(
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                BetterPlayerGesturePill(
-                  icon: Icons.volume_up,
-                  label: '64%',
-                  value: 0.64,
-                ),
+                BetterPlayerGesturePill(icon: Icons.volume_up, label: '64%', value: 0.64),
                 SizedBox(height: 12),
-                BetterPlayerGesturePill(
-                  icon: Icons.brightness_6,
-                  label: '26%',
-                  value: 0.26,
-                ),
+                BetterPlayerGesturePill(icon: Icons.brightness_6, label: '26%', value: 0.26),
               ],
             ),
           ),
@@ -385,18 +374,12 @@ void main() {
     await tester.pump();
     expect(find.byType(BetterPlayerGesturePill), findsNWidgets(2));
     for (final pill in tester.widgetList<DecoratedBox>(
-      find.descendant(
-        of: find.byType(BetterPlayerGesturePill),
-        matching: find.byType(DecoratedBox),
-      ),
+      find.descendant(of: find.byType(BetterPlayerGesturePill), matching: find.byType(DecoratedBox)),
     )) {
       final decoration = pill.decoration as BoxDecoration;
       expect(decoration.color, BetterPlayerColors.glassFill);
       expect(decoration.border, isNotNull);
-      expect(
-        (decoration.border as Border).top.color,
-        gold.withValues(alpha: 0.28),
-      );
+      expect((decoration.border as Border).top.color, gold.withValues(alpha: 0.28));
     }
     expect(find.byType(BackdropFilter), findsNothing);
   });

@@ -11,22 +11,17 @@ import 'package:flutter/services.dart';
 /// pair is used, which is today's behaviour.
 class FullscreenOrientation {
   /// The platform channel the Android plugin answers on.
-  static const MethodChannel _channel =
-      MethodChannel('better_player_plus/orientation');
+  static const MethodChannel _channel = MethodChannel('better_player_plus/orientation');
 
   /// Applies the fullscreen orientation for a landscape video.
   static Future<void> applyLandscape({required bool locked}) async {
-    const pair = <DeviceOrientation>[
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ];
+    const pair = <DeviceOrientation>[DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
     if (locked) {
       await SystemChrome.setPreferredOrientations(pair);
       return;
     }
     try {
-      final applied =
-          await _channel.invokeMethod<bool>('setSensorLandscape') ?? false;
+      final applied = await _channel.invokeMethod<bool>('setSensorLandscape') ?? false;
       if (!applied) {
         await SystemChrome.setPreferredOrientations(pair);
       }

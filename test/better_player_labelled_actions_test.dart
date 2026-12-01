@@ -65,9 +65,7 @@ Future<BetterPlayerMockController> _episodeController() async {
         enableEpisodeSelection: true,
         onEpisodeListTap: () {},
         onNextEpisodeTap: () {},
-        quickActions: [
-          BetterPlayerOverflowMenuItem(PhosphorIcons.arrowsLeftRight(), 'Switch Provider', () {}),
-        ],
+        quickActions: [BetterPlayerOverflowMenuItem(PhosphorIcons.arrowsLeftRight(), 'Switch Provider', () {})],
       ),
     ),
   );

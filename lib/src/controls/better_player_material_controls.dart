@@ -197,10 +197,8 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
 
   static const _textShadow = [Shadow(color: Colors.black54, blurRadius: 8)];
 
-  TextStyle get _timeStyle => _emphasis(13).copyWith(
-    fontFeatures: const [FontFeature.tabularFigures()],
-    shadows: _textShadow,
-  );
+  TextStyle get _timeStyle =>
+      _emphasis(13).copyWith(fontFeatures: const [FontFeature.tabularFigures()], shadows: _textShadow);
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -521,10 +519,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
       firstRow = const SizedBox.shrink();
     }
     if (compact) return firstRow;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [firstRow, const SizedBox(height: 4), _actionRow()],
-    );
+    return Column(mainAxisSize: MainAxisSize.min, children: [firstRow, const SizedBox(height: 4), _actionRow()]);
   }
 
   Widget _timelineRow({Widget? trailing}) {
@@ -617,9 +612,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
           label: strings.moreLikeThis,
           onPressed: () => configuration.onMovieRecommendationsTap!(),
         ),
-      if (hasAudioChoice &&
-          configuration.showSubtitlesButton &&
-          configuration.onAudioTap == null)
+      if (hasAudioChoice && configuration.showSubtitlesButton && configuration.onAudioTap == null)
         _BarAction(
           key: const Key('better_player_audio_button'),
           icon: configuration.audioTracksIcon,
@@ -694,6 +687,7 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
           }
           return needed;
         }
+
         // Beta111 item 4: the old gate was all-or-nothing at 14sp —
         // the moment the labels didn't fit, the whole row dropped to
         // icon-only circles. On his phone the fullscreen episode row
@@ -831,12 +825,10 @@ class _BetterPlayerMaterialControlsState extends BetterPlayerControlsState<Bette
   bool _isLandscapeFullscreen() {
     final controller = _betterPlayerController;
     if (controller == null || !controller.isFullScreen) return false;
-    if (!controller
-        .betterPlayerConfiguration.autoDetectFullscreenDeviceOrientation) {
+    if (!controller.betterPlayerConfiguration.autoDetectFullscreenDeviceOrientation) {
       return false;
     }
-    final aspectRatio =
-        controller.videoPlayerController?.value.aspectRatio ?? 1.0;
+    final aspectRatio = controller.videoPlayerController?.value.aspectRatio ?? 1.0;
     return aspectRatio >= 1.0;
   }
 

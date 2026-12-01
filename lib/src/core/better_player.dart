@@ -202,9 +202,7 @@ class _BetterPlayerState extends State<BetterPlayer> with WidgetsBindingObserver
       } else {
         // A landscape video follows the lock state: unlocked, the sensor
         // (a 180° turn flips the player); locked, the pair (stays put).
-        await FullscreenOrientation.applyLandscape(
-          locked: !widget.controller.controlsEnabled,
-        );
+        await FullscreenOrientation.applyLandscape(locked: !widget.controller.controlsEnabled);
       }
     } else {
       await SystemChrome.setPreferredOrientations(

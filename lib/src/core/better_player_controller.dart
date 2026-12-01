@@ -1964,11 +1964,7 @@ class BetterPlayerController {
     _postEvent(
       BetterPlayerEvent(
         BetterPlayerEventType.changedAudioTrack,
-        parameters: <String, dynamic>{
-          'id': audioTrack.id,
-          'label': audioTrack.label,
-          'language': audioTrack.language,
-        },
+        parameters: <String, dynamic>{'id': audioTrack.id, 'label': audioTrack.label, 'language': audioTrack.language},
       ),
     );
   }

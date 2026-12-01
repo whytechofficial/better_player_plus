@@ -80,11 +80,10 @@ class _GlassSheenPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset.zero,
-        const Offset(0, _height),
-        const <Color>[Color(0x1AFFFFFF), Color(0x00FFFFFF)],
-      );
+      ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, _height), const <Color>[
+        Color(0x1AFFFFFF),
+        Color(0x00FFFFFF),
+      ]);
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, _height), paint);
   }
 
@@ -321,10 +320,7 @@ ThemeData betterPlayerPanelTheme(ThemeData inherited, {bool dark = false}) {
   );
   final radius = BorderRadius.circular(8);
   return inherited.copyWith(
-    extensions: [
-      ...inherited.extensions.values.where((extension) => extension is! BetterPlayerPanelColors),
-      colors,
-    ],
+    extensions: [...inherited.extensions.values.where((extension) => extension is! BetterPlayerPanelColors), colors],
     colorScheme: scheme,
     canvasColor: colors.panel,
     scaffoldBackgroundColor: colors.panel,
@@ -530,8 +526,7 @@ class BetterPlayerControlButton extends StatelessWidget {
   /// the default 22dp icon size: padding both sides + icon + gap +
   /// hairline both sides = 54dp. The material controls' labelled gate
   /// adds this to each measured label width (see the class doc).
-  static const double labelledChromeWidth =
-      2 * labelledPadding + 22 + labelledGap + 2 * glassHairlineWidth;
+  static const double labelledChromeWidth = 2 * labelledPadding + 22 + labelledGap + 2 * glassHairlineWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -566,10 +561,7 @@ class BetterPlayerControlButton extends StatelessWidget {
                 // already gone dynamic. The panel theme keeps the app's
                 // primary as its accent (betterPlayerPanelTheme), so
                 // this is the dynamic colour over the video too.
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.28),
+                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.28),
               )
             : null,
       ),
@@ -596,8 +588,9 @@ class BetterPlayerControlButton extends StatelessWidget {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: (labelStyle ?? const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))
-                              .copyWith(color: foreground),
+                          style: (labelStyle ?? const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)).copyWith(
+                            color: foreground,
+                          ),
                         ),
                       ),
                     ],
@@ -741,29 +734,16 @@ class BetterPlayerModalSheet extends StatelessWidget {
         // Beta91 item 4a: same as the glass control buttons — the
         // hairline follows the theme's primary (dynamic under
         // monochrome), not the hardcoded brand gold.
-        border: Border.all(
-          color:
-              Theme.of(context).colorScheme.primary.withValues(alpha: 0.28),
-        ),
+        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.28)),
         boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 24, offset: const Offset(0, 8)),
         ],
       ),
       child: Stack(
         children: [
           // Glossy highlight along the top edge, as on the app's glass.
           if (!reduceMotion)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: 18,
-              child: _GlassSheen(borderRadius: radius),
-            ),
+            Positioned(left: 0, right: 0, top: 0, height: 18, child: _GlassSheen(borderRadius: radius)),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1250,12 +1230,7 @@ class BetterPlayerGesturePill extends StatelessWidget {
         decoration: BoxDecoration(
           color: BetterPlayerColors.glassFill,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: Theme.of(context)
-                .colorScheme
-                .primary
-                .withValues(alpha: 0.28),
-          ),
+          border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.28)),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),

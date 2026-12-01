@@ -6,8 +6,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const orientationChannel = MethodChannel('better_player_plus/orientation');
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   final orientationCalls = <MethodCall>[];
   final platformCalls = <MethodCall>[];
@@ -33,10 +32,7 @@ void main() {
   test('unlocked asks the platform for sensor landscape', () async {
     await FullscreenOrientation.applyLandscape(locked: false);
 
-    expect(
-      orientationCalls.map((call) => call.method),
-      ['setSensorLandscape'],
-    );
+    expect(orientationCalls.map((call) => call.method), ['setSensorLandscape']);
     expect(platformCalls, isEmpty);
   });
 
@@ -45,14 +41,8 @@ void main() {
 
     expect(orientationCalls, isEmpty);
     expect(platformCalls, hasLength(1));
-    expect(
-      platformCalls.single.method,
-      'SystemChrome.setPreferredOrientations',
-    );
-    expect(platformCalls.single.arguments, [
-      'DeviceOrientation.landscapeLeft',
-      'DeviceOrientation.landscapeRight',
-    ]);
+    expect(platformCalls.single.method, 'SystemChrome.setPreferredOrientations');
+    expect(platformCalls.single.arguments, ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight']);
   });
 
   test('a missing platform channel falls back to the pair', () async {
@@ -61,14 +51,8 @@ void main() {
     await FullscreenOrientation.applyLandscape(locked: false);
 
     expect(platformCalls, hasLength(1));
-    expect(
-      platformCalls.single.method,
-      'SystemChrome.setPreferredOrientations',
-    );
-    expect(platformCalls.single.arguments, [
-      'DeviceOrientation.landscapeLeft',
-      'DeviceOrientation.landscapeRight',
-    ]);
+    expect(platformCalls.single.method, 'SystemChrome.setPreferredOrientations');
+    expect(platformCalls.single.arguments, ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight']);
   });
 
   test('a declined platform call falls back to the pair', () async {
@@ -79,14 +63,8 @@ void main() {
 
     await FullscreenOrientation.applyLandscape(locked: false);
 
-    expect(
-      orientationCalls.map((call) => call.method),
-      ['setSensorLandscape'],
-    );
+    expect(orientationCalls.map((call) => call.method), ['setSensorLandscape']);
     expect(platformCalls, hasLength(1));
-    expect(
-      platformCalls.single.method,
-      'SystemChrome.setPreferredOrientations',
-    );
+    expect(platformCalls.single.method, 'SystemChrome.setPreferredOrientations');
   });
 }

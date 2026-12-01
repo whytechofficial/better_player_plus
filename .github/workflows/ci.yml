@@ -7,37 +7,51 @@ on:
 
 jobs:
   check-format:
-      name: Check format using flutter format
-      runs-on: ubuntu-latest
-      container: cirrusci/flutter:stable
+    name: Check format
+    runs-on: ubuntu-latest
 
-      steps:
-        - name: Checkout code
-          uses: actions/checkout@v2
-        - name: Check format
-          run: flutter format -n --set-exit-if-changed .
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Flutter 3.35.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          cache: true
+      - name: Check format
+        run: dart format --output=none --set-exit-if-changed .
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
-    container: cirrusci/flutter:stable
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
+      - name: Set up Flutter 3.35.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          cache: true
+      - name: Get dependencies
+        run: flutter pub get
       - name: Get dependencies for example
         run: flutter pub get
         working-directory: example
       - name: Lint using flutter analyze
         run: flutter analyze
-        
+
 #  test:
 #    name: Test
 #    runs-on: ubuntu-latest
-#    container: cirrusci/flutter:stable
 #
 #    steps:
 #      - name: Checkout code
-#        uses: actions/checkout@v2
+#        uses: actions/checkout@v4
+#      - name: Set up Flutter 3.35.7
+#        uses: subosito/flutter-action@v2
+#        with:
+#          flutter-version: '3.35.7'
+#          cache: true
 #      - name: Test using flutter test
 #        run: flutter test

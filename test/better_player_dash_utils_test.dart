@@ -35,59 +35,42 @@ http://example.com/720.m3u8
 
 void main() {
   test('DASH manifest parses to Auto plus every video rendition', () async {
-    final holder = await BetterPlayerDashUtils.parse(
-      _torinoMpd,
-      'https://example.com/stream.mpd',
-    );
+    final holder = await BetterPlayerDashUtils.parse(_torinoMpd, 'https://example.com/stream.mpd');
     final tracks = holder.tracks!;
     // Auto first, then the five renditions in manifest order.
     expect(tracks.length, 6);
     expect(tracks[0].width, 0);
     expect(tracks[0].height, 0);
     expect(tracks[0].bitrate, 0);
-    expect(
-      tracks.sublist(1).map((t) => (t.width, t.height, t.bitrate)).toList(),
-      [
-        (1024, 576, 1400000),
-        (704, 396, 350000),
-        (960, 540, 700000),
-        (1280, 720, 2100000),
-        (1280, 720, 4200000),
-      ],
-    );
+    expect(tracks.sublist(1).map((t) => (t.width, t.height, t.bitrate)).toList(), [
+      (1024, 576, 1400000),
+      (704, 396, 350000),
+      (960, 540, 700000),
+      (1280, 720, 2100000),
+      (1280, 720, 4200000),
+    ]);
     expect(holder.audios!.length, 1);
   });
 
   test('a fractional frameRate does not kill the whole manifest', () async {
-    final holder = await BetterPlayerDashUtils.parse(
-      _torinoMpd,
-      'https://example.com/stream.mpd',
-    );
+    final holder = await BetterPlayerDashUtils.parse(_torinoMpd, 'https://example.com/stream.mpd');
     // The 960x540 rendition declares frameRate="30000/1001".
     expect(holder.tracks![3].frameRate, 30);
     expect(holder.tracks!.length, 6);
   });
 
   test('ASMS parse routes DASH manifests to the DASH parser', () async {
-    final holder = await BetterPlayerAsmsUtils.parse(
-      _torinoMpd,
-      'https://example.com/stream.mpd?token=abc',
-    );
+    final holder = await BetterPlayerAsmsUtils.parse(_torinoMpd, 'https://example.com/stream.mpd?token=abc');
     expect(holder.tracks!.length, 6);
     expect(holder.tracks![1].height, 576);
   });
 
   test('ASMS parse still routes HLS playlists to the HLS parser', () async {
-    final holder = await BetterPlayerAsmsUtils.parse(
-      _masterPlaylist,
-      'https://example.com/master.m3u8',
-    );
+    final holder = await BetterPlayerAsmsUtils.parse(_masterPlaylist, 'https://example.com/master.m3u8');
     final tracks = holder.tracks!;
     expect(tracks.length, 3);
     expect(tracks[0].width, 0);
-    expect((tracks[1].width, tracks[1].height, tracks[1].bitrate),
-        (1024, 576, 1400000));
-    expect((tracks[2].width, tracks[2].height, tracks[2].bitrate),
-        (1280, 720, 4200000));
+    expect((tracks[1].width, tracks[1].height, tracks[1].bitrate), (1024, 576, 1400000));
+    expect((tracks[2].width, tracks[2].height, tracks[2].bitrate), (1280, 720, 4200000));
   });
 }

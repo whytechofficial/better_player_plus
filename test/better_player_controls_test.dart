@@ -33,10 +33,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: BetterPlayerSelectionTile(
-            title: 'English',
-            onTap: () => completion.future,
-          ),
+          child: BetterPlayerSelectionTile(title: 'English', onTap: () => completion.future),
         ),
       ),
     );
@@ -97,8 +94,7 @@ void main() {
     expect(find.text('1080p · ShowBox 2'), findsNothing);
   });
 
-  testWidgets('quality menu lists manual tracks while Auto is active',
-      (WidgetTester tester) async {
+  testWidgets('quality menu lists manual tracks while Auto is active', (WidgetTester tester) async {
     // Beta128 (Kaveri): the SonyLIV HLS master carries 240p-1080p, and
     // LivXow lists them all — but our phone sheet showed only Auto,
     // because the sheet skipped every manual track while Auto was
@@ -107,21 +103,17 @@ void main() {
     final videoController = MockVideoPlayerController();
     mockController = BetterPlayerMockController(
       const BetterPlayerConfiguration(
-        controlsConfiguration:
-            BetterPlayerControlsConfiguration(showQualitiesButton: true),
+        controlsConfiguration: BetterPlayerControlsConfiguration(showQualitiesButton: true),
       ),
     );
     mockController.videoPlayerController = videoController;
-    await mockController.setupDataSource(
-      BetterPlayerDataSource.network('https://example.com/live.mp4'),
-    );
+    await mockController.setupDataSource(BetterPlayerDataSource.network('https://example.com/live.mp4'));
     mockController.betterPlayerAsmsTracks.addAll([
       BetterPlayerAsmsTrack.defaultTrack(),
       const BetterPlayerAsmsTrack('', 1280, 720, 1500000, 30, '', ''),
       const BetterPlayerAsmsTrack('', 1920, 1080, 4200000, 30, '', ''),
     ]);
-    videoController.value = VideoPlayerValue(
-        duration: const Duration(minutes: 2), isPlaying: true);
+    videoController.value = VideoPlayerValue(duration: const Duration(minutes: 2), isPlaying: true);
 
     await tester.pumpWidget(_wrapWidget(BetterPlayer(controller: mockController)));
     await tester.pump(const Duration(milliseconds: 250));
@@ -672,9 +664,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final selector = tester.getRect(find.byType(BetterPlayerSpeedSelector));
-    final gesture = await tester.startGesture(
-      Offset(selector.left + selector.width * .1, selector.center.dy),
-    );
+    final gesture = await tester.startGesture(Offset(selector.left + selector.width * .1, selector.center.dy));
     await gesture.moveTo(Offset(selector.left + selector.width * .9, selector.center.dy));
     await tester.pump();
     await gesture.up();

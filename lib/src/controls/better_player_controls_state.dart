@@ -91,8 +91,7 @@ abstract class BetterPlayerControlsState<T extends StatefulWidget> extends State
       // layout) or when there is no subtitles button to hang it on. With
       // the app's own audio picker it opens that (and saves the choice);
       // otherwise it opens the player's built-in audio panel.
-      if (hasAudioChoice &&
-          (includeBarActions || !configuration.showSubtitlesButton))
+      if (hasAudioChoice && (includeBarActions || !configuration.showSubtitlesButton))
         _PlayerMenuItem(
           icon: configuration.audioTracksIcon,
           title: strings.audio,

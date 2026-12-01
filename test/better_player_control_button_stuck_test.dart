@@ -92,7 +92,11 @@ void main() {
     // won, the highlight must be off and the action must have run.
     debugPrint('after +550ms: tapped=$subtitlesTapped fill=${_buttonFill(tester, buttonKey)}');
     expect(subtitlesTapped, isTrue, reason: 'first tap must perform its function');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill, reason: 'glass must be restored, no stuck white');
+    expect(
+      _buttonFill(tester, buttonKey),
+      BetterPlayerColors.glassFill,
+      reason: 'glass must be restored, no stuck white',
+    );
   });
 
   testWidgets('player play/pause button: first tap toggles and does not stick white', (tester) async {
@@ -126,9 +130,15 @@ void main() {
 
     await tester.tap(find.byKey(buttonKey));
     await tester.pump(const Duration(milliseconds: 550));
-    debugPrint('play after +550ms: isPlaying=${videoController.value.isPlaying} fill=${_buttonFill(tester, buttonKey)}');
+    debugPrint(
+      'play after +550ms: isPlaying=${videoController.value.isPlaying} fill=${_buttonFill(tester, buttonKey)}',
+    );
     expect(videoController.value.isPlaying, isTrue, reason: 'first tap must start playback');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill, reason: 'glass must be restored, no stuck white');
+    expect(
+      _buttonFill(tester, buttonKey),
+      BetterPlayerColors.glassFill,
+      reason: 'glass must be restored, no stuck white',
+    );
   });
 
   testWidgets('bare glass button outside the player: tap fires at once, no white stick', (tester) async {
@@ -174,9 +184,7 @@ void main() {
           enablePip: false,
           showSubtitlesButton: true,
           onSubtitlesTap: () => subtitlesTapped = true,
-          gestureConfiguration: const BetterPlayerGestureConfiguration(
-            enableDoubleTapSeek: false,
-          ),
+          gestureConfiguration: const BetterPlayerGestureConfiguration(enableDoubleTapSeek: false),
         ),
       ),
     );
@@ -212,9 +220,7 @@ void main() {
           enablePip: false,
           showSubtitlesButton: true,
           onSubtitlesTap: () => subtitlesTapped = true,
-          gestureConfiguration: const BetterPlayerGestureConfiguration(
-            enableDoubleTapSeek: true,
-          ),
+          gestureConfiguration: const BetterPlayerGestureConfiguration(enableDoubleTapSeek: true),
         ),
       ),
     );
@@ -320,7 +326,11 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(find.byKey(buttonKey)));
     await tester.pump(const Duration(milliseconds: 150));
     debugPrint('held +150ms: tapped=$subtitlesTapped fill=${_buttonFill(tester, buttonKey)}');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill, reason: 'held tap never turns the button white');
+    expect(
+      _buttonFill(tester, buttonKey),
+      BetterPlayerColors.glassFill,
+      reason: 'held tap never turns the button white',
+    );
 
     // The video keeps playing: position ticks rebuild the controls while
     // the gesture is in flight (the device does this every ~250ms).
@@ -334,7 +344,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     debugPrint('after up +400ms: tapped=$subtitlesTapped fill=${_buttonFill(tester, buttonKey)}');
     expect(subtitlesTapped, isTrue, reason: 'first tap must perform its function');
-    expect(_buttonFill(tester, buttonKey), BetterPlayerColors.glassFill, reason: 'glass must be restored, no stuck white');
+    expect(
+      _buttonFill(tester, buttonKey),
+      BetterPlayerColors.glassFill,
+      reason: 'glass must be restored, no stuck white',
+    );
   });
 
   testWidgets('instant tap with ticks during the hold window: isolates the ticks', (tester) async {
