@@ -18,6 +18,11 @@ jobs:
         with:
           flutter-version: '3.35.7'
           cache: true
+      - name: Get dependencies
+        # dart format needs .dart_tool/package_config.json to know the
+        # package language version (3.9, tall style); without it the
+        # formatter falls back to the old style and flags 108 files.
+        run: flutter pub get
       - name: Check format
         run: dart format --output=none --set-exit-if-changed .
 
